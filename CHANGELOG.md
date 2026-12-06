@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `skills/emode/SKILL.md` rewritten in pstack's shape (size table, route table to pstack playbooks and estack skills read by path, principles pointer, overrides that win over pstack), with `skills/emode/worker.md` as the first read of every started agent and a pstack row in `NOTICE.md`; emode stays model-invocable.
 - `scripts/skill-lint.py`: a changed skill whose only diff against the base ref is the frontmatter `disable-model-invocation` line is exempt from the gate (still reported), so flipping the flag no longer forces a rewrite.
 
 ### Removed

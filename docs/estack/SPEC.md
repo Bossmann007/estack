@@ -1,6 +1,7 @@
 # estack: SPEC
 
 Status: draft for review. Author: Enzo Bossmann. Date: 2026-12-03.
+Approved: Enzo 2026-12-06 (P1 of section 0.4.4 only; P2 to P4b each need their own line)
 Scope of this document: what to build and how to prove it. No code changes ship with it.
 
 ## 0. Amendment 2026-12-05: Trilha A only
@@ -175,7 +176,7 @@ Where the copy breaks on Enzo's setup (measured or checked on 2026-12-05):
   (links into this repo, so a flip would reach it) or can read pstack's `installPath`: não verifiquei (P1 checks it).
 - **Missing companions.** `cursor-team-kit` is not installed (absent from `installed_plugins.json`), so playbook steps that call `deslop`,
   `control-ui` or `control-cli` run as plain-words cleanup or drive the app directly (pstack guide chapter 5).
-  `~/.claude/rules/pstack-models.md` is absent, so pstack's default roles apply (Opus 5.5 xhigh delegates).
+  `~/.claude/rules/pstack-models.md` exists (checked 2026-12-06) and sets pstack's roles (Opus high for feature and bug-fix).
 - **Parity cases.** Each flip fails that skill's natural-language positive by construction (0.1). A typed slash is not
   a `Skill` call in the trace (`evals/results/parity-3b.md:18`), so the flip PR rewrites the positive to the slash
   prompt graded on a marker the skill requires, as `teach` and `handoff` are; its near-miss becomes structural (cannot
@@ -183,7 +184,7 @@ Where the copy breaks on Enzo's setup (measured or checked on 2026-12-05):
 - **Skill-tool callers.** `grill-with-docs/SKILL.md:9` and `wayfinder/SKILL.md:79,111` call `grilling` and
   `domain-modeling` through the Skill tool, which refuses user-only skills; P4 rewrites them to Read by path and
   re-points `wayfinder`'s positive to Read graders (`allowed_tools` gains `Read`).
-- **PR #91 (open)** adds pstack pointers to `principles` (fits depend) and creates `NOTICE.md`. Decided by Enzo,
+- **PR #91 (merged)** added pstack pointers to `principles` (fits depend) and created `NOTICE.md`. Decided by Enzo,
   2026-12-05, effective when PR #91 merges: `skills/simplify` is cut for the built-in `/simplify`, and its free-text
   positive case is deleted. After that merge: MI starts at 32, P1 adds its row to `NOTICE.md`, P3 skips simplify.
 - **skill-lint gate.** A frontmatter-only flip of `grilling` turned `scripts/verify` red (dry run 2026-12-05: "changed
@@ -209,15 +210,15 @@ today, by `measure()`), from 33 and 12863.
 |---|---|---:|---:|---|
 | P0 | This amendment | < 300 (doc) | 33 | review; `scripts/verify` exit 0 |
 | P1a | `scripts/skill-lint.py`: a changed skill whose only diff vs `origin/master` is the `disable-model-invocation` line is exempt from the gate | 30 | 33 | verify; tests: a flag-only flip of a failing skill passes the gate; a flip that also drops `description:` fails it; a body edit still fails it |
-| P1 | Canary: emode rewritten pstack-shaped (route table, overrides, principles pointer), `skills/emode/worker.md`, `NOTICE.md`; emode stays model-invocable (0.4.3) | 150 | 33 (32 after PR #91) | verify; budgets lowered to what `tests/test_skill_budget.py` prints; before merge, one T3 thread runs a Small bug-fix brief pointed at the PR worktree's `emode/SKILL.md` and its transcript shows the Read of the pstack playbook (or the gap is reported); one of the 6 bots that load `/emode` (0.4.2) runs a Small task and its session shows the new emode loaded and whether it loads `~/.claude/skills`; rollback is `git revert` of P1 |
+| P1 | Canary: emode rewritten pstack-shaped (route table, overrides, principles pointer), `skills/emode/worker.md`, a pstack row in `NOTICE.md`; emode stays model-invocable (0.4.3) | 150 | 32 | verify; budgets lowered to what `tests/test_skill_budget.py` prints; before merge, one T3 thread runs a Small bug-fix brief pointed at the PR worktree's `emode/SKILL.md` and its transcript shows the Read of the pstack playbook (or the gap is reported); one of the 6 bots that load `/emode` (0.4.2) runs a Small task and its session shows the new emode loaded and whether it loads `~/.claude/skills`; rollback is `git revert` of P1 |
 | P2 | Flip the engineering skills emode routes to: diagnosing-bugs, tdd, performance, verification-planning, blindspot-pass, prototype, research, prior-art-check; `claude/CLAUDE.md:19` to Read by path | 150 | 25 (24) | verify; `git grep -n <name>` over `skills/`, `claude/` and `~/OpenBot/Agents/*/AGENTS.md` shows no Skill-tool call or agent-side slash to a flipped skill (each caller Reads by path); each rewritten slash positive passes 2 of 3 on its marker grader (`claude plugin eval --case`); negative control still fails |
 | P3 | Flip pr, resolving-merge-conflicts, code-review, simplify (unless PR #91 removed it), senior-check, principles, improve | 150 | 18 | as P2 |
 | P4a | Flip grilling, grill-with-docs, domain-modeling, 4d, be-delusional, asd-ste100, find-skills, ai-memory-curate | 150 | 10 | as P2; `grill-with-docs` and `wayfinder` callers rewritten and `wayfinder`'s positive re-pointed |
 | P4b | Flip setup-ai-memory, pr-head-review, digest-files, estilo-apps, apresentacao-animada, avaliar-como-professor, setup-project, new-bot, setup-pucpr | 160 | 1 | as P2; the reviewer-bot callers of `pr-head-review` grepped under `~/OpenBot` first; `tests/budgets.json` ends at MI 1 and 300 description characters |
 
 No skill folder is deleted, so the `~/.claude/skills` links keep resolving and the freeze (section 12 step 1) is no
-longer a precondition. O7 becomes: each merged flip reaches the live setup on the next pull of `~/Projects/estack`;
-P1's canary is the gate (answered here, pending Enzo).
+longer a precondition. O7 becomes: the live checkout stays at v0.3.1 until Enzo moves it, and a merged flip reaches
+the live setup only on that move; P1's canary is the gate (Enzo approved with P1, 2026-12-06).
 
 ## 1. Goal
 
@@ -1084,5 +1085,5 @@ Open (waiting for Enzo):
 | O4 | **Dropped (Trilha B, Enzo 2026-12-05).** Paid evals in GitHub Actions. | Yes: an API key as a repo secret, a cost cap per run, PR runs only on skill, hook or eval changes. Estimate (section 8 math): about $5-10 per PR run; about $130 a month until the switch (weekly), $84 a month after (monthly), plus about $12 a month for the Opus spot check; one-time about $207 for task parity, about $300 per head-to-head round, about $126 per optional matrix pass. |
 | O5 | **Dropped (Trilha B, Enzo 2026-12-05).** Head-to-head task source. | Public MIT or Apache-2.0 repos only, merged after June 2026, so the scoreboard can be published and rerun. Your private repos stay for informal checks. |
 | O6 | **Superseded (slashes stay; 0.4)**: no skill text is rewritten, so only trigger parity per flip runs. Task parity for PRs 4b, 4c and the moves (0.3). | Open: options A, B, C with cost per PR in 0.3; this SPEC does not choose. |
-| O7 | Answered in 0.4.4, pending Enzo. How the live setup gets the new layout now that PR 20 is dropped: `~/.claude/skills/*` link into folders that the R and 13 PRs delete, and the checkout is frozen at v0.3.1 (section 12). | Open; decide before PR 15. |
+| O7 | Answered in 0.4.4 (Enzo approved with P1, 2026-12-06). How the live setup gets the new layout now that PR 20 is dropped: `~/.claude/skills/*` link into folders that the R and 13 PRs delete, and the checkout is frozen at v0.3.1 (section 12). | Closed. |
 | O8 | Without CI evals, parity is a local manual check: no command in CI fails on its own when a trigger regresses (`test_evals_present` checks only that cases exist). | Accepted risk, pending Enzo: each move PR body carries its local `claude plugin eval` run report; a PR without one is not ready. |

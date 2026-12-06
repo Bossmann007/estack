@@ -5,7 +5,7 @@ description: >
   shipping. Use after the main fix/feature looks done, or when the user says
   blindspot, second pass, or what did we miss. Complements verification-planning
   (evidence path before/during) — do not invent scope.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Blindspot pass

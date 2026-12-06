@@ -16,12 +16,12 @@ formats (handoffs, routine replies, review findings, evidence) win over this par
 
 - Done means evidence: run the project's check (tests, build, lint) and show the output.
 - Non-trivial task: `/emode`. Plan only if the change spans more than one file.
-- Before building a new tool, skill or integration: `/prior-art-check`.
+- New tool, skill or integration: Read ~/Projects/estack/skills/prior-art-check/SKILL.md.
 - No commit or push unless asked; ship by PR. Never merge unless asked. A bot whose own Hard rules carry a Commit and merge rule follows that rule, with every condition it lists, for commit, push, PR and merge; for that bot the rule wins over this line.
 - Smallest change that works; fix the root cause.
-- Non-trivial task: before coding, state your assumptions and the tradeoff you chose in up to 2 lines, and give each step its own check (how you will know it worked).
+- Non-trivial task: before coding, state assumptions and the chosen tradeoff in up to 2 lines, and give each step its own check (how you will know it worked).
 - After three failed attempts on the same symptom, stop and tell the user (or report `Status: blocked`), naming the assumption you doubt most.
-- Delegating with `/goal`: run `~/Projects/estack/scripts/goal-run.sh <dir> <usd> [turns]` (budget, turn cap, worktree; it refuses a project without an executable `scripts/verify` and makes the condition show its exit code).
+- Delegating with `/goal`: run `~/Projects/estack/scripts/goal-run.sh <dir> <usd> [turns]` (budget, turn cap, worktree; refuses a project without an executable `scripts/verify`; the condition shows its exit code).
 - On `continue` / `retomar` in a project repo: follow `.claude/state/checkpoint.json` (`task`, `next_action`) when it has a task; otherwise ask what to resume.
 
 ## Default approaches (Enzo, 2026-11-17)

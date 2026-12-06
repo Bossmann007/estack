@@ -8,7 +8,7 @@ description: >
   algo pronto?", "reinventar a roda", or when /verification-planning step 0 calls it. Stuck
   mode (2 failed attempts): "batendo cabeça", "não consegue implementar",
   "travou nisso", "pesquisa como os outros fizeram". Skip for tiny edits.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Prior-art check (reuse before build)

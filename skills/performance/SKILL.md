@@ -5,6 +5,7 @@ description: >
   measure again, and lock the win into scripts/verify. Covers start time, latency, memory, bundle and binary size,
   queries, CPU, energy and token or API cost. Use on "performance", "otimizar", "mais rápido", "mais leve",
   "está lento", "usa muita memória", "bundle grande", or when emode reaches a step with a performance goal.
+disable-model-invocation: true
 ---
 
 # performance

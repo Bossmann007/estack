@@ -7,7 +7,7 @@ description: >
   says verify, evidence path, how do we prove, or verification plan. Prefer this
   over inventing tests without tying them to a claim. Complements blindspot-pass
   (after) and quality-gates (measure-only). Skip for tiny mechanical edits.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Verification planning

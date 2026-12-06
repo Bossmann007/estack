@@ -1,6 +1,7 @@
 ---
 name: improve
 description: Audit a codebase as a senior advisor and write prioritized, self-contained implementation plans for a cheaper model or another bot (Dev) to execute. Read-only on source code. Use when Enzo asks to audit a repo, find improvements (bugs, security, performance, tests, tech debt, migrations, DX), suggest where to take a project, or write a handoff plan for another agent. Also the large-task route of /emode when the spec should be executed by a cheaper model.
+disable-model-invocation: true
 license: MIT
 metadata:
   upstream: shadcn/improve@cac56e1ebd3c279aa9153616cfeac7b174ab90f9 (MIT, see LICENSE-improve.md)

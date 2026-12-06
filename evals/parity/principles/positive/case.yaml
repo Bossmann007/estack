@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: principles-positive
-tags: [parity, parity-3b]
+tags: [parity, parity-p3]
 execution:
-  prompt: "Estamos complicando? Antes de eu escolher o design dessa feature, aplica os princípios de engenharia (KISS, YAGNI, Chesterton) e diz quando fazer diferente e como checar cada um."
+  prompt: "/principles list the part A defaults by name"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:principles"'}
+  - {name: skill-loaded, type: regex, pattern: 'guard is a tool', flags: i}

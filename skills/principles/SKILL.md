@@ -1,22 +1,17 @@
 ---
 name: principles
 description: >
-  Default approaches with when to do differently and how to check them. Part A, Engineering: KISS, size first, done
-  has proof (vacuous truth), small PRs, reuse, guards as tools (safety and liveness), pinned versions, Hyrum, Postel
-  (RFC 9413), Goodhart, Gall, YAGNI, Chesterton, Lindy, bus factor, graceful degradation. Part B, Work and life: deadlines, study, projects, relationships, money, health,
-  numbers. Use when choosing a design (emode Size/Decision), before review (emode Verify), in senior-check, or on
-  "princípios", "KISS", "estamos complicando?".
+  Default approaches with when to do differently and how to check them. Part A, Engineering: KISS, size first, done has proof (vacuous truth), small PRs, reuse, guards as tools (safety and liveness), pinned versions, Hyrum, Postel (RFC 9413), Goodhart, Gall, YAGNI, Chesterton, Lindy, bus factor, graceful degradation. Part B, Work and life: deadlines, study, projects, relationships, money, health, numbers. Use when choosing a design (emode Size/Decision), before review (emode Verify), in senior-check, or on "princípios", "KISS", "estamos complicando?".
+disable-model-invocation: true
 ---
 
 # principles
 
-Defaults, not laws: choosing otherwise is fine when deliberate and written down with the reason (ADR or PR body); a law is no excuse either
-("it's Parkinson" does not replace a plan). Now and then review whether you used the default or chose otherwise on purpose, and why; keep, adjust or drop items.
+Defaults, not laws: choosing otherwise is fine when deliberate and written down with the reason (ADR or PR body); a law is no excuse either ("it's Parkinson" does not replace a plan). Now and then review whether you used the default or chose otherwise on purpose, and why; keep, adjust or drop items.
 
 ## A. Engineering
 
-Each block: **Default**, **Different when**, **Check** (a command, a file, or a reviewer question).
-`→ <name>` is a pstack principle skill (user-only, so no Skill call): Read `skills/<name>/SKILL.md` under the `installPath` of the active
+Each block: **Default**, **Different when**, **Check** (a command, a file, or a reviewer question). `→ <name>` is a pstack principle skill (user-only, so no Skill call): Read `skills/<name>/SKILL.md` under the `installPath` of the active
 `pstack@cursor-plugins` entry in `~/.claude/plugins/installed_plugins.json`. No pstack: keep working from this text. If this text and a principle disagree, ask a third reviewer which is right.
 
 ### 1. KISS: the simplest thing that solves it
@@ -59,7 +54,7 @@ Each block: **Default**, **Different when**, **Check** (a command, a file, or a 
 - Default: the same script or logic in two places means import or call the original; copies drift
   ([DRY](https://en.wikipedia.org/wiki/Don%27t_repeat_yourself)). Example: a copied verify script went stale in an hour.
 - Different when: two things only look alike today and will change for different reasons; then a copy beats coupling.
-- Check: "is there already a file, function or skill that does this?" (`grep -rn`, `/prior-art-check`).
+- Check: "is there already a file, function or skill that does this?" (`grep -rn`, `../prior-art-check/SKILL.md`).
 
 ### 6. The guard is a tool, not goodwill
 

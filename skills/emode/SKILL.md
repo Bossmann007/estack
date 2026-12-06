@@ -10,9 +10,9 @@ disable-model-invocation: false
 
 # emode
 
-First message: restate the goal and the smallest change that meets it, then proceed; open each brief, PR and final report with that goal. Short replies. Two states, never mixed: **built** = the project's check passes (tests, build, lint) and you show its output; this is what a bot reports. **Done** = the real user used it on a real case (see §3); only Enzo confirms it. Code-only work with no outside user (a fix, a refactor, a skill) is done when built.
+Begin by saying back what the user wants and the least change that delivers it, then go on; every brief, PR and final report leads with that goal. Short replies. Two states, never mixed: **built** = the project's check passes (tests, build, lint) and you show its output; this is what a bot reports. **Done** = the real user used it on a real case (see §3); only Enzo confirms it. Code-only work with no outside user (a fix, a refactor, a skill) is done when built.
 
-Read estack and pstack skills by path, never through the `Skill` tool (it refuses user-only skills); built-in and other plugin skills (`/code-review`, whose built-in shadows the estack folder, `/security-review`, `engineering:*`) run as usual. A backticked name, with or without a leading slash, that has a folder next to this one is an estack skill read at `../<name>/SKILL.md` from this file. `<pstack>` is the folder in `installPath` of `pstack@cursor-plugins` in `~/.claude/plugins/installed_plugins.json` (the active version; older cache folders may remain): read `<pstack>/docs/harness/claude-code.md` once per session, then `<pstack>/skills/<name>/SKILL.md` for pstack `name`, and a playbook at `<pstack>/skills/poteto-mode/playbooks/<file>`. The user can type `/pstack:<name>`. Starting any agent (subagent, T3 thread, bot): its brief's first line is `Read <absolute path of this folder>/worker.md before anything else.`; an agent that cannot read that path (another machine or sandbox) gets the file's rules pasted into the brief.
+Read estack and pstack skills by path, never through the `Skill` tool (it refuses user-only skills); built-in and other plugin skills (`/code-review`, whose built-in shadows the estack folder, `/security-review`, `engineering:*`) run as usual. A backticked name, with or without a leading slash, that has a folder next to this one is an estack skill read at `../<name>/SKILL.md` from this file. `<pstack>` is the folder in `installPath` of `pstack@cursor-plugins` in `~/.claude/plugins/installed_plugins.json` (the active version; older cache folders may remain): read `<pstack>/docs/harness/claude-code.md` once a session, then `<pstack>/skills/<name>/SKILL.md` for pstack `name`, and a playbook at `<pstack>/skills/poteto-mode/playbooks/<file>`. The user can type `/pstack:<name>`. Starting any agent (subagent, T3 thread, bot): its brief's first line is `Read <absolute path of this folder>/worker.md before anything else.`; an agent that cannot read that path (another machine or sandbox) gets the file's rules pasted into the brief.
 
 **Enzo's rules win over pstack's** (its playbooks, Autonomy and worker rules):
 - Commit, push, PR and merge only as §5 says (pstack: "commit liberally", Shipping and Autopilot-full merge).
@@ -49,14 +49,14 @@ Read estack and pstack skills by path, never through the `Skill` tool (it refuse
 
 ## 3. Verify
 
-- Run the check on the real artifact (output, value, diff), not a proxy or "it compiles", and show the output.
+- Run the check on the real artifact (output, value, diff), not a stand-in or "it compiles", and show the output.
 - Large change: `blindspot-pass`, then a fresh-context `/code-review`. A change with a performance budget: the `performance` before/after numbers in the report. Before review, run each `principles` part A Check on the diff. Tell the reviewer to flag only correctness or requirement gaps, not style.
 - UI: screenshot and compare in the browser. Generated files (PNG, PDF, DXF, previews) are output too: scan them for personal or regulated data (names, CREA, ART, chassis, patients) before showing or sharing; references and inputs never get pasted into an output.
 - Product work: report "built" when the check passes; "done" only after the real user used it on a real case (e.g. the file opened in their own app), with the result recorded. A recurring product flow gets pstack `create-verification-skill`, which drives it the way the user does.
 
 ## 4. Route table
 
-Match the task to a row, read its path, copy a playbook's steps into the todo list and apply the overrides above; `playbooks/` is `<pstack>/skills/poteto-mode/playbooks/`. No row fits: stay on the §1 route. Check: for a playbook row, the transcript shows the Read of that path.
+Pick the row that fits the task, read its path, copy a playbook's steps into the todo list and apply the overrides above; `playbooks/` is `<pstack>/skills/poteto-mode/playbooks/`. No row fits: stay on the §1 route. Check: for a playbook row, the transcript shows the Read of that path.
 
 | Situation | Read |
 |---|---|
@@ -65,7 +65,7 @@ Match the task to a row, read its path, copy a playbook's steps into the todo li
 | Refactor | `playbooks/refactoring.md` |
 | Slow, heavy, costly | `playbooks/perf-issue.md`, with `performance` |
 | How something works, no change yet | `playbooks/investigation.md` |
-| A fork you could settle by running code | `playbooks/prototype.md`; a UI or flow: `prototype` |
+| A choice that running code can decide | `playbooks/prototype.md`; a UI or flow: `prototype` |
 | Work across phases | `playbooks/multi-phase-plan.md`, with §2 |
 | PR status, CI | `playbooks/babysit.md` (merge only as §5 says) |
 | Repo audit, or a large spec that a cheaper model or the Dev bot will execute | `/improve` (`plan <desc>` for one spec, `quick` for a short audit; read-only, never publishes; writes `plans/NNN-*.md`, does not replace §2's `SPEC.md`) |

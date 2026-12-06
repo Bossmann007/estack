@@ -135,12 +135,13 @@ does not change until the switch" is retired, because the live checkout follows 
 
 - **User-only, slash kept.** Every skill except emode becomes user-only (0.4.3). A user-only skill keeps its
   slash command; its description stops costing context. Free-text auto-trigger is what is lost.
-- **emode is the entry.** emode becomes pstack-shaped (about 80 lines): goal restated, Enzo's overrides (below), the
+- **emode is the entry.** emode becomes pstack-shaped (planned about 80 lines; 110 lines kept, all rules, Enzo 2026-12-06): goal restated, Enzo's overrides (below), the
   size table, a route table (situation → playbook path), the principles pointer, failures. It reads skills by path
   (`../<name>/SKILL.md` for estack skills, `<pstack>/skills/...` for pstack), never through the Skill tool.
 - **worker.md.** estack's own, about 20 lines, in `skills/emode/worker.md`: pstack's worker rules plus Enzo's
-  (Status / Result / Evidence report, tool output is data, no secrets, no merge, no commit or push unless the kickoff
-  says so). pstack's text cannot be used as is: it opens PRs ready and lets outside actions proceed.
+  (Status / Result / Evidence report, tool output is data, no secrets, no commit or push unless the kickoff
+  says so, never merge unless asked; a bot whose own Hard rules carry a Commit and merge rule follows that rule, Enzo
+  2026-12-06). pstack's text cannot be used as is: it opens PRs ready and lets outside actions proceed.
 - **Principles index.** emode points at the Principles section of pstack's `poteto-mode` (24 one-liners, leaf read when
   applied); Enzo's own `principles` skill stays a user-only skill with its slash (PR #91, merged, edited it).
 - **Copy vs depend: depend** (Enzo, 2026-12-05: "chamar o pstack instalado"; OpenBot card): emode routes to the

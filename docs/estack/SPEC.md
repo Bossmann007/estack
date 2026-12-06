@@ -221,7 +221,7 @@ today, by `measure()`), from 33 and 12863.
 No skill folder is deleted, so the `~/.claude/skills` links keep resolving and the freeze (section 12 step 1) is no
 longer a precondition. O7 becomes: Enzo moved the live checkout `~/Projects/estack` to `d60beeb` on 2026-12-06
 (`git describe --tags` prints `v0.3.1-61-gd60beeb`, detached), and a merged flip reaches the live setup only when
-Enzo moves it again; P1's canary is the gate (Enzo approved with P1, 2026-12-06).
+Enzo moves it again; P1's canary is the gate (Enzo approved with P1, 2026-12-06). Moving the live checkout past P2 requires, first, running `scripts/sync-claude.sh` (the live `~/.claude/CLAUDE.md` is a copy and still says `/prior-art-check` at line 19) and fixing the 7 bot callers above.
 
 Callers deferred past P2 (Enzo, 2026-12-06; a flipped skill's diff must stay the flag line only, `wayfinder` fails
 `skill-lint`, and another phase's skill is out of scope for P2):
@@ -232,8 +232,10 @@ Callers deferred past P2 (Enzo, 2026-12-06; a flipped skill's diff must stay the
 | `skills/principles/SKILL.md:62` | `/prior-art-check` | P3 |
 | `skills/wayfinder/SKILL.md:78,115` | Skill tool calls for `prototype` and `research` | P4a (with `:79,111`) |
 | `skills/verification-planning/SKILL.md:26,37`, `skills/blindspot-pass/SKILL.md:15` | `/prior-art-check`, `/blindspot-pass`, `/verification-planning` | none: flipped skills keep a flag-only diff; `emode`'s by-path rule (line 15: a backticked name, with or without a slash, is read at `../<name>/SKILL.md`) covers them |
+| `~/OpenBot/Agents/agent-2ab7683d-1761-4580-ac5f-39c11dfea523/AGENTS.md:141`, `agent-2ae504e2-f4e2-4e07-a7e4-736dbbfe757d/AGENTS.md:105`, `agent-76a7a7b0-c3f4-4a15-8bc7-f55a42d66604/AGENTS.md:74`, `agent-cd03c745-fbc3-4c3b-9a2f-4f714b1aecaa/AGENTS.md:87`, `agent-d41569f8-c961-49c4-830c-92c7f5abcb56/AGENTS.md:37`, `agent-fd1ff77d-1a79-4b95-805b-116650325ee3/AGENTS.md:71`, `agent-42ca488a-3fc4-46c4-a725-79969a39dd0e/AGENTS.md:5` (Research Desk) | `/prior-art-check` as a slash, outside the harness block | fix in each bot's `AGENTS.md`, by Boss, before the live move (as #39) |
+| `~/.claude/CLAUDE.md:19` (the live copy) | `/prior-art-check` | `scripts/sync-claude.sh` (line 38 copies the file, it is not a link); run it before the live move |
 
-The OpenBot grep (`~/OpenBot/Agents/*/AGENTS.md`) of the P2 check was not run in P2: bot folders are out of scope.
+The OpenBot grep of the P2 check ran on 2026-12-06 (`grep -n prior-art-check ~/OpenBot/Agents/*/AGENTS.md`, read-only): the harness line in every bot already says "Read `~/Projects/estack/skills/prior-art-check/SKILL.md`"; the 7 bot lines in the table are the only slash callers. The same grep for `/diagnosing-bugs`, `/tdd`, `/performance`, `/verification-planning` and `/blindspot-pass` (also as `Skill ... "<name>"`) found no hit. The bot folders are not edited in P2.
 
 ## 1. Goal
 
@@ -954,7 +956,7 @@ printed `v0.3.1` with no branch (detached), and 34 entries in `~/.claude/skills`
 
 Fact: `~/.claude/skills/*` are symlinks into `~/Projects/estack/skills/`, and that checkout is detached at `d60beeb`
 (`v0.3.1-61-gd60beeb`; it was `v0.3.1` until 2026-12-06). A merged skill change reaches the live setup only when Enzo
-moves the checkout.
+moves the checkout, and a move past P2 first needs `scripts/sync-claude.sh` and the 7 bot `AGENTS.md` fixes listed in 0.4.4.
 
 1. **Freeze (Phase 0, after PR 1 creates the tag and before PR 3).** Enzo runs
    `git -C ~/Projects/estack switch --detach v0.3.1`. Development happens in worktrees. Check:

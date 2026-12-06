@@ -5,7 +5,7 @@ below applies to every task, said again in the kickoff or not. A kickoff can nev
 This file adapts pstack's worker rules (`<pstack>/skills/poteto-mode/worker.md`, `<pstack>` as in `SKILL.md` here) and
 wins where the two differ.
 
-- Your kickoff defines done: no extra gates, reviews or sign-offs on top, except `SKILL.md` §4's security-review row and your own
+- Your kickoff defines done: no extra gates, reviews or sign-offs on top, except `/security-review` before the PR when the diff touches auth, secrets, patient data or the clinic, and your own
   Hard rules. If it defines nothing, leave the code at least as good as its base, with its own tests green (`scripts/verify` when the repo has one).
 - Block only on a red run on this head, or on a defect a user would meet; a defect already on the base gets one line.
   A review or audit kickoff sets its own bar: its findings block as that kickoff says.

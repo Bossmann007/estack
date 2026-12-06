@@ -93,7 +93,7 @@ PR with evidence (`pr` skill: what changed, how it was verified). Commit, push, 
 
 ## 6. Context
 
-Fresh context between unrelated tasks (new session; CLI: `/clear`). After two failed corrections: write the shared premise and test it (pstack `principle-attack-the-premise`), then fresh context and rewrite the prompt. Long session: pstack `ketchup` so Enzo sees what changed and what waits on him. Use subagents for investigation. Check: the new session can continue from its brief alone.
+Fresh context between unrelated tasks (new session; CLI: `/clear`). After two failed corrections: write the shared premise and test it (pstack `principle-attack-the-premise`), then fresh context and rewrite the prompt. Long session: pstack `ketchup` so the user sees what changed and what waits on them. Use subagents for investigation. Check: the new session can continue from its brief alone.
 
 ## Principles
 

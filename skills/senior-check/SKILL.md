@@ -5,6 +5,7 @@ description: >
   flow), versions (lockfile, pinned runtime, tags matching the manifest, changelog), docs (README, SPEC, ADRs),
   git hygiene, secrets, and the default approaches in `principles` part A. Use on "senior check", "estamos fazendo
   certo?", "boas práticas", "auditoria do projeto", before a PR that ends a phase, or when emode §5 calls it.
+disable-model-invocation: true
 ---
 
 # senior-check

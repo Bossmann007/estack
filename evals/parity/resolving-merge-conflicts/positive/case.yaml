@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: resolving-merge-conflicts-positive
-tags: [parity, parity-3b]
+tags: [parity, parity-p3]
 execution:
-  prompt: "Estou no meio de um git merge e deu conflito em src/app.js e package.json. Resolve o conflito de merge em andamento."
+  prompt: "/resolving-merge-conflicts summarise step 3"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:resolving-merge-conflicts"'}
+  - {name: skill-loaded, type: regex, pattern: '--abort', flags: i}

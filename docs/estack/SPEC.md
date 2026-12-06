@@ -230,7 +230,7 @@ Callers deferred past P2 (Enzo, 2026-12-06; a flipped skill's diff must stay the
 | Caller | Names | Owner |
 |---|---|---|
 | `skills/new-bot/SKILL.md:99` | `/prior-art-check` | P4b |
-| `skills/principles/SKILL.md:62` | `/prior-art-check` | P3 |
+| `skills/principles/SKILL.md:62` (now :57, after a 6-line reflow) | `/prior-art-check` | P3: done, now `../prior-art-check/SKILL.md` (the file still passes `skill-lint`) |
 | `skills/wayfinder/SKILL.md:78,115` | Skill tool calls for `prototype` and `research` | P4a (with `:79,111`) |
 | `skills/verification-planning/SKILL.md:26,37`, `skills/blindspot-pass/SKILL.md:15` | `/prior-art-check`, `/blindspot-pass`, `/verification-planning` | none: flipped skills keep a flag-only diff; `emode`'s by-path rule (line 15: a backticked name, with or without a slash, is read at `../<name>/SKILL.md`) covers them |
 | `~/OpenBot/Agents/agent-2ab7683d-1761-4580-ac5f-39c11dfea523/AGENTS.md:141`, `agent-2ae504e2-f4e2-4e07-a7e4-736dbbfe757d/AGENTS.md:105`, `agent-76a7a7b0-c3f4-4a15-8bc7-f55a42d66604/AGENTS.md:74`, `agent-cd03c745-fbc3-4c3b-9a2f-4f714b1aecaa/AGENTS.md:87`, `agent-d41569f8-c961-49c4-830c-92c7f5abcb56/AGENTS.md:37`, `agent-fd1ff77d-1a79-4b95-805b-116650325ee3/AGENTS.md:71`, `agent-42ca488a-3fc4-46c4-a725-79969a39dd0e/AGENTS.md:5` (Research Desk) | `/prior-art-check` as a slash, outside the harness block | fix in each bot's `AGENTS.md`, by Boss, before the live move (as #39) |

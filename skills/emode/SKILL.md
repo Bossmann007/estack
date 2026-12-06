@@ -66,7 +66,7 @@ Pick the row that fits the task, read its path, copy a playbook's steps into the
 | A choice that running code can decide | `playbooks/prototype.md`; a UI or flow: `prototype` |
 | Work across phases | `playbooks/multi-phase-plan.md`, with §2 |
 | PR status, CI | `playbooks/babysit.md` (merge only as §5 says) |
-| Repo audit, or a large spec that a cheaper model or the Dev bot will execute | `/improve` (`plan <desc>` for one spec, `quick` for a short audit; read-only, never publishes; writes `plans/NNN-*.md`, does not replace §2's `SPEC.md`) |
+| Repo audit, or a large spec that a cheaper model or the Dev bot will execute | `improve` (`plan <desc>` for one spec, `quick` for a short audit; read-only, never publishes; writes `plans/NNN-*.md`, does not replace §2's `SPEC.md`) |
 | Large migration, a change a human reviews after stepping away, or Large work no row fits | pstack `figure-it-out` |
 | Architecture choice with trade-offs | `engineering:architecture` (ADR) |
 | Diff touches auth, secrets, patient data or the clinic | `/security-review` before the PR |
@@ -87,7 +87,7 @@ Specialist bots: only in a session running in OpenBot (`openbot.send_message`); 
 PR with evidence (`pr` skill: what changed, how it was verified). Commit, push, PR and merge follow the Commit and merge rule in the bot's own Hard rules, with every condition it lists (reviews, checks, clinic repos, Enzo's approval); without that rule, no commit or push unless asked, and never merge unless asked.
 
 - Docs ship with the code: when a decision changed, the same PR updates the decision table/ADR and `SPEC.md`; a PR whose code contradicts its SPEC is not ready. Before the PR, read the changed behavior against README/SPEC/docs and fix any gap (idea from gstack `/document-release`).
-- End of a phase, or when asked "are we doing it right?": `senior-check` (process, versions, docs, git hygiene, secrets, default approaches); its FAILs block closing the phase, not the "built" of one change. It is the quick self-check; `/improve` stays the deep audit with plans, and the Security Reviewer the security sweep.
+- End of a phase, or when asked "are we doing it right?": `senior-check` (process, versions, docs, git hygiene, secrets, default approaches); its FAILs block closing the phase, not the "built" of one change. It is the quick self-check; `improve` stays the deep audit with plans, and the Security Reviewer the security sweep.
 - End of a phase: `retro` (what cost rework, which check prevents it next time); write the lesson where the next change reads it (a check, an ADR, ai-memory), as in compound-engineering. Explain the why to Enzo with pstack `teach`.
 - Editing a skill (this one too): fix the tool first, edit the line instead of appending, rule not story (idea from gstack `/write-skill`).
 

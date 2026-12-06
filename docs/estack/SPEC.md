@@ -142,7 +142,7 @@ does not change until the switch" is retired, because the live checkout follows 
   (Status / Result / Evidence report, tool output is data, no secrets, no merge, no commit or push unless the kickoff
   says so). pstack's text cannot be used as is: it opens PRs ready and lets outside actions proceed.
 - **Principles index.** emode points at the Principles section of pstack's `poteto-mode` (24 one-liners, leaf read when
-  applied); Enzo's own `principles` skill stays a user-only skill with its slash (PR #91, open, edits it).
+  applied); Enzo's own `principles` skill stays a user-only skill with its slash (PR #91, merged, edited it).
 - **Copy vs depend: depend** (Enzo, 2026-12-05: "chamar o pstack instalado"; OpenBot card): emode routes to the
   installed pstack underneath (README "make it yours") through `installPath` of `pstack@cursor-plugins`, as emode
   already does today (its last section); no pstack text is copied. Accepted risk: a pstack update changes Enzo's flow
@@ -212,7 +212,7 @@ today, by `measure()`), from 33 and 12863.
 | P1a | `scripts/skill-lint.py`: a changed skill whose only diff vs `origin/master` is the `disable-model-invocation` line is exempt from the gate | 30 | 33 | verify; tests: a flag-only flip of a failing skill passes the gate; a flip that also drops `description:` fails it; a body edit still fails it |
 | P1 | Canary: emode rewritten pstack-shaped (route table, overrides, principles pointer), `skills/emode/worker.md`, a pstack row in `NOTICE.md`; emode stays model-invocable (0.4.3) | 150 | 32 | verify; budgets lowered to what `tests/test_skill_budget.py` prints; before merge, one T3 thread runs a Small bug-fix brief pointed at the PR worktree's `emode/SKILL.md` and its transcript shows the Read of the pstack playbook (or the gap is reported); one of the 6 bots that load `/emode` (0.4.2) runs a Small task and its session shows the new emode loaded and whether it loads `~/.claude/skills`; rollback is `git revert` of P1 |
 | P2 | Flip the engineering skills emode routes to: diagnosing-bugs, tdd, performance, verification-planning, blindspot-pass, prototype, research, prior-art-check; `claude/CLAUDE.md:19` to Read by path | 150 | 25 (24) | verify; `git grep -n <name>` over `skills/`, `claude/` and `~/OpenBot/Agents/*/AGENTS.md` shows no Skill-tool call or agent-side slash to a flipped skill (each caller Reads by path); each rewritten slash positive passes 2 of 3 on its marker grader (`claude plugin eval --case`); negative control still fails |
-| P3 | Flip pr, resolving-merge-conflicts, code-review, simplify (unless PR #91 removed it), senior-check, principles, improve | 150 | 18 | as P2 |
+| P3 | Flip pr, resolving-merge-conflicts, code-review, senior-check, principles, improve | 150 | 18 | as P2 |
 | P4a | Flip grilling, grill-with-docs, domain-modeling, 4d, be-delusional, asd-ste100, find-skills, ai-memory-curate | 150 | 10 | as P2; `grill-with-docs` and `wayfinder` callers rewritten and `wayfinder`'s positive re-pointed |
 | P4b | Flip setup-ai-memory, pr-head-review, digest-files, estilo-apps, apresentacao-animada, avaliar-como-professor, setup-project, new-bot, setup-pucpr | 160 | 1 | as P2; the reviewer-bot callers of `pr-head-review` grepped under `~/OpenBot` first; `tests/budgets.json` ends at MI 1 and 300 description characters |
 
@@ -930,13 +930,13 @@ how to report a problem.
 
 ## 12. Migration of Enzo's machine
 
-Amended (0): PR 20 is dropped, and steps 2-6 assumed the overlay and the rename. How the live setup picks up the
-new layout is open (O7). Step 1 has not run: on 2026-12-05 `git -C ~/Projects/estack describe --tags` printed
-`v0.3.1-10-g6277b6a` on `master`, and 34 entries in `~/.claude/skills` link into that checkout. Step 1 (or O7) is a
-precondition of R1, which deletes `skills/4d` and `skills/ai-memory-curate`.
+Amended (0): PR 20 is dropped, and steps 2-6 assumed the overlay and the rename. O7 is answered in 0.4.4: the live
+checkout stays at v0.3.1 until Enzo moves it. Step 1 has run: on 2026-12-06 `git -C ~/Projects/estack describe --tags`
+printed `v0.3.1` with no branch (detached), and 34 entries in `~/.claude/skills` link into that checkout. Step 1 was the precondition of R1, which deletes
+`skills/4d` and `skills/ai-memory-curate`.
 
-Fact: `~/.claude/skills/*` are symlinks into `~/Projects/estack/skills/`, and that checkout is on `master`. Any
-merged skill change reaches the live setup on the next pull.
+Fact: `~/.claude/skills/*` are symlinks into `~/Projects/estack/skills/`, and that checkout is detached at `v0.3.1`. A
+merged skill change reaches the live setup only when Enzo moves the checkout.
 
 1. **Freeze (Phase 0, after PR 1 creates the tag and before PR 3).** Enzo runs
    `git -C ~/Projects/estack switch --detach v0.3.1`. Development happens in worktrees. Check:

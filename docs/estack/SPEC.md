@@ -2,6 +2,7 @@
 
 Status: draft for review. Author: Enzo Bossmann. Date: 2026-12-03.
 Approved: Enzo 2026-12-06 (P1 of section 0.4.4 only; P2 to P4b each need their own line)
+Approved: Enzo 2026-12-06 (P2 of section 0.4.4 only, including the `openbot-harden.py` line in `~/bots`; P3 to P4b each need their own line)
 Scope of this document: what to build and how to prove it. No code changes ship with it.
 
 ## 0. Amendment 2026-12-05: Trilha A only

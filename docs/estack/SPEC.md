@@ -136,7 +136,7 @@ does not change until the switch" is retired, because the live checkout follows 
 
 - **User-only, slash kept.** Every skill except emode becomes user-only (0.4.3). A user-only skill keeps its
   slash command; its description stops costing context. Free-text auto-trigger is what is lost.
-- **emode is the entry.** emode becomes pstack-shaped (planned about 80 lines; 110 lines kept, all rules, Enzo 2026-12-06): goal restated, Enzo's overrides (below), the
+- **emode is the entry.** emode becomes pstack-shaped (planned about 80 lines; 110 lines kept, all rules, Enzo 2026-12-06; 106 after P2 cut 4 lines to fund its frontmatter lines, no rule dropped): goal restated, Enzo's overrides (below), the
   size table, a route table (situation → playbook path), the principles pointer, failures. It reads skills by path
   (`../<name>/SKILL.md` for estack skills, `<pstack>/skills/...` for pstack), never through the Skill tool.
 - **worker.md.** estack's own, about 20 lines, in `skills/emode/worker.md`: pstack's worker rules plus Enzo's
@@ -184,7 +184,7 @@ Where the copy breaks on Enzo's setup (measured or checked on 2026-12-05):
   prompt graded on a marker the skill requires, as `teach` and `handoff` are; its near-miss becomes structural (cannot
   fail) and is reported as non-evidence. The lost auto-trigger is recorded as accepted.
 - **Skill-tool callers.** `grill-with-docs/SKILL.md:9` and `wayfinder/SKILL.md:79,111` call `grilling` and
-  `domain-modeling` through the Skill tool, which refuses user-only skills; P4 rewrites them to Read by path and
+  `domain-modeling`, and `wayfinder/SKILL.md:115` calls `research`, through the Skill tool, which refuses user-only skills; P4 (P4a for `research`) rewrites them to Read by path and
   re-points `wayfinder`'s positive to Read graders (`allowed_tools` gains `Read`).
 - **PR #91 (merged)** added pstack pointers to `principles` (fits depend) and created `NOTICE.md`. Decided by Enzo,
   2026-12-05, effective when PR #91 merges: `skills/simplify` is cut for the built-in `/simplify`, and its free-text
@@ -213,14 +213,27 @@ today, by `measure()`), from 33 and 12863.
 | P0 | This amendment | < 300 (doc) | 33 | review; `scripts/verify` exit 0 |
 | P1a | `scripts/skill-lint.py`: a changed skill whose only diff vs `origin/master` is the `disable-model-invocation` line is exempt from the gate | 30 | 33 | verify; tests: a flag-only flip of a failing skill passes the gate; a flip that also drops `description:` fails it; a body edit still fails it |
 | P1 | Canary: emode rewritten pstack-shaped (route table, overrides, principles pointer), `skills/emode/worker.md`, a pstack row in `NOTICE.md`; emode stays model-invocable (0.4.3) | 150 | 32 | verify; budgets lowered to what `tests/test_skill_budget.py` prints; before merge, one T3 thread runs a Small bug-fix brief pointed at the PR worktree's `emode/SKILL.md` and its transcript shows the Read of the pstack playbook (or the gap is reported); one of the 6 bots that load `/emode` (0.4.2) runs a Small task and its session shows the new emode loaded and whether it loads `~/.claude/skills`; rollback is `git revert` of P1 |
-| P2 | Flip the engineering skills emode routes to: diagnosing-bugs, tdd, performance, verification-planning, blindspot-pass, prototype, research, prior-art-check; `claude/CLAUDE.md:19` to Read by path | 150 | 25 (24) | verify; `git grep -n <name>` over `skills/`, `claude/` and `~/OpenBot/Agents/*/AGENTS.md` shows no Skill-tool call or agent-side slash to a flipped skill (each caller Reads by path); each rewritten slash positive passes 2 of 3 on its marker grader (`claude plugin eval --case`); negative control still fails |
-| P3 | Flip pr, resolving-merge-conflicts, code-review, senior-check, principles, improve | 150 | 18 | as P2 |
-| P4a | Flip grilling, grill-with-docs, domain-modeling, 4d, be-delusional, asd-ste100, find-skills, ai-memory-curate | 150 | 10 | as P2; `grill-with-docs` and `wayfinder` callers rewritten and `wayfinder`'s positive re-pointed |
+| P2 | Flip the engineering skills emode routes to: diagnosing-bugs, tdd, performance, verification-planning, blindspot-pass, prototype, prior-art-check (7; `research` moves to P4a because `wayfinder/SKILL.md:115` calls it through the Skill tool, Enzo 2026-12-06); `claude/CLAUDE.md:19` to Read by path, byte-neutral; the 4 new frontmatter lines are funded by 4 lines cut from `skills/emode/SKILL.md` (no rule dropped), budgets lowered, none raised | 150 | 25 | verify; `git grep -n <name>` over `skills/` and `claude/` shows no Skill-tool call or agent-side slash to a flipped skill that this PR can still edit (each caller Reads by path); callers deferred to the phase that owns them are listed below; each rewritten slash positive passes 2 of 3 on its marker grader (`claude plugin eval --case`); negative control still fails |
+| P3 | Flip pr, resolving-merge-conflicts, code-review, senior-check, principles, improve | 150 | 19 | as P2 |
+| P4a | Flip research, grilling, grill-with-docs, domain-modeling, 4d, be-delusional, asd-ste100, find-skills, ai-memory-curate | 150 | 10 | as P2; `grill-with-docs` and `wayfinder` callers rewritten and `wayfinder`'s positive re-pointed |
 | P4b | Flip setup-ai-memory, pr-head-review, digest-files, estilo-apps, apresentacao-animada, avaliar-como-professor, setup-project, new-bot, setup-pucpr | 160 | 1 | as P2; the reviewer-bot callers of `pr-head-review` grepped under `~/OpenBot` first; `tests/budgets.json` ends at MI 1 and 300 description characters |
 
 No skill folder is deleted, so the `~/.claude/skills` links keep resolving and the freeze (section 12 step 1) is no
-longer a precondition. O7 becomes: the live checkout stays at v0.3.1 until Enzo moves it, and a merged flip reaches
-the live setup only on that move; P1's canary is the gate (Enzo approved with P1, 2026-12-06).
+longer a precondition. O7 becomes: Enzo moved the live checkout `~/Projects/estack` to `d60beeb` on 2026-12-06
+(`git describe --tags` prints `v0.3.1-61-gd60beeb`, detached), and a merged flip reaches the live setup only when
+Enzo moves it again; P1's canary is the gate (Enzo approved with P1, 2026-12-06).
+
+Callers deferred past P2 (Enzo, 2026-12-06; a flipped skill's diff must stay the flag line only, `wayfinder` and
+`new-bot` fail `skill-lint`, and another phase's skill is out of scope for P2):
+
+| Caller | Names | Owner |
+|---|---|---|
+| `skills/new-bot/SKILL.md:99` | `/prior-art-check` | P4b |
+| `skills/principles/SKILL.md:62` | `/prior-art-check` | P3 |
+| `skills/wayfinder/SKILL.md:115` | Skill tool call for `research` | P4a (with `:79,111`) |
+| `skills/verification-planning/SKILL.md:26,37`, `skills/blindspot-pass/SKILL.md:15` | `/prior-art-check`, `/blindspot-pass`, `/verification-planning` | none: flipped skills keep a flag-only diff; `emode`'s by-path rule (line 15: a backticked name, with or without a slash, is read at `../<name>/SKILL.md`) covers them |
+
+The OpenBot grep (`~/OpenBot/Agents/*/AGENTS.md`) of the P2 check was not run in P2: bot folders are out of scope.
 
 ## 1. Goal
 
@@ -932,13 +945,16 @@ how to report a problem.
 
 ## 12. Migration of Enzo's machine
 
-Amended (0): PR 20 is dropped, and steps 2-6 assumed the overlay and the rename. O7 is answered in 0.4.4: the live
-checkout stays at v0.3.1 until Enzo moves it. Step 1 has run: on 2026-12-06 `git -C ~/Projects/estack describe --tags`
+Amended (0): PR 20 is dropped, and steps 2-6 assumed the overlay and the rename. O7 is answered in 0.4.4: Enzo moved
+the live checkout from `v0.3.1` to `d60beeb` on 2026-12-06 (`git -C ~/Projects/estack describe --tags` prints
+`v0.3.1-61-gd60beeb`, detached). The steps below describe the dropped overlay switch and name `v0.3.1` as the
+frozen state; read that as the state before this move. Step 1 had run: on 2026-12-06 before the move `git -C ~/Projects/estack describe --tags`
 printed `v0.3.1` with no branch (detached), and 34 entries in `~/.claude/skills` link into that checkout. Step 1 was the precondition of R1, which deletes
 `skills/4d` and `skills/ai-memory-curate`.
 
-Fact: `~/.claude/skills/*` are symlinks into `~/Projects/estack/skills/`, and that checkout is detached at `v0.3.1`. A
-merged skill change reaches the live setup only when Enzo moves the checkout.
+Fact: `~/.claude/skills/*` are symlinks into `~/Projects/estack/skills/`, and that checkout is detached at `d60beeb`
+(`v0.3.1-61-gd60beeb`; it was `v0.3.1` until 2026-12-06). A merged skill change reaches the live setup only when Enzo
+moves the checkout.
 
 1. **Freeze (Phase 0, after PR 1 creates the tag and before PR 3).** Enzo runs
    `git -C ~/Projects/estack switch --detach v0.3.1`. Development happens in worktrees. Check:
@@ -1087,5 +1103,5 @@ Open (waiting for Enzo):
 | O4 | **Dropped (Trilha B, Enzo 2026-12-05).** Paid evals in GitHub Actions. | Yes: an API key as a repo secret, a cost cap per run, PR runs only on skill, hook or eval changes. Estimate (section 8 math): about $5-10 per PR run; about $130 a month until the switch (weekly), $84 a month after (monthly), plus about $12 a month for the Opus spot check; one-time about $207 for task parity, about $300 per head-to-head round, about $126 per optional matrix pass. |
 | O5 | **Dropped (Trilha B, Enzo 2026-12-05).** Head-to-head task source. | Public MIT or Apache-2.0 repos only, merged after June 2026, so the scoreboard can be published and rerun. Your private repos stay for informal checks. |
 | O6 | **Superseded (slashes stay; 0.4)**: no skill text is rewritten, so only trigger parity per flip runs. Task parity for PRs 4b, 4c and the moves (0.3). | Open: options A, B, C with cost per PR in 0.3; this SPEC does not choose. |
-| O7 | Answered in 0.4.4 (Enzo approved with P1, 2026-12-06). How the live setup gets the new layout now that PR 20 is dropped: `~/.claude/skills/*` link into folders that the R and 13 PRs delete, and the checkout is frozen at v0.3.1 (section 12). | Closed. |
+| O7 | Answered in 0.4.4 (Enzo approved with P1, 2026-12-06). How the live setup gets the new layout now that PR 20 is dropped: `~/.claude/skills/*` link into folders that the R and 13 PRs delete, and the checkout was frozen at v0.3.1 (section 12) until Enzo moved it to `d60beeb` on 2026-12-06. | Closed. |
 | O8 | Without CI evals, parity is a local manual check: no command in CI fails on its own when a trigger regresses (`test_evals_present` checks only that cases exist). | Accepted risk, pending Enzo: each move PR body carries its local `claude plugin eval` run report; a PR without one is not ready. |

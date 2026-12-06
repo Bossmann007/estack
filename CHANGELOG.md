@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `skills/emode/SKILL.md` rewritten in pstack's shape (size table, route table to pstack playbooks and estack skills read by path, principles pointer, overrides that win over pstack), with `skills/emode/worker.md` as the first read of every started agent and a pstack row in `NOTICE.md`; emode stays model-invocable.
 - `scripts/skill-lint.py`: a changed skill whose only diff against the base ref is the frontmatter `disable-model-invocation` line is exempt from the gate (still reported), so flipping the flag no longer forces a rewrite.
+- P2 of SPEC 0.4.4: `diagnosing-bugs`, `tdd`, `performance`, `verification-planning`, `blindspot-pass`, `prototype` and `prior-art-check` are user-only (`disable-model-invocation: true`; slashes unchanged); their free-text auto-trigger is an accepted loss, and their parity positives are now slash prompts graded on a marker (`evals/results/parity-p2.md`). `claude/CLAUDE.md` reads `prior-art-check` by path; `emode` is 4 lines shorter, no rule dropped; budgets lowered to 25 model-invocable skills and 8480 root bytes.
 
 ### Removed
 

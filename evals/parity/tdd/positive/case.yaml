@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: tdd-positive
-tags: [parity, parity-3b]
+tags: [parity, parity-p2]
 execution:
-  prompt: "Quero implementar a validação de CPF test-first, no ciclo red-green-refactor, começando pelo teste que falha."
+  prompt: "/tdd validate a CPF number"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:tdd"'}
+  - {name: skill-loaded, type: regex, pattern: '\bseams?\b', flags: i}

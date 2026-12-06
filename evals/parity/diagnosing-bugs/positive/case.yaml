@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: diagnosing-bugs-positive
-tags: [parity]
+tags: [parity, parity-p2]
 execution:
-  prompt: "Debug this: my /orders endpoint started throwing 500 errors after the last deploy and I cannot see why."
+  prompt: "/diagnosing-bugs the /orders endpoint returns 500 after the last deploy"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:diagnosing-bugs"'}
+  - {name: skill-loaded, type: regex, pattern: 'feedback loop', flags: i}

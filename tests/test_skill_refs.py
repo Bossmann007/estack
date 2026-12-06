@@ -7,8 +7,8 @@ NOT_SKILLS = {"preview", "quick", "pip-audit"}
 
 
 def kit_refs(skill):
-    """Backticked bare names in a skill, minus pstack ones (another plugin): `pstack `x`` and the pstack section."""
-    text = (ROOT / "skills" / skill / "SKILL.md").read_text().split("## pstack skills")[0]
+    """Backticked bare names in a skill, minus pstack ones (another plugin): `pstack `x``."""
+    text = (ROOT / "skills" / skill / "SKILL.md").read_text()
     text = re.sub(r"pstack\s+`[^`]+`", "", text)
     names = set(re.findall(r"`([a-z][a-z0-9-]*)`", text))
     return names - NOT_SKILLS

@@ -1,6 +1,6 @@
 """Text budgets as a ratchet (SPEC D4 / section 8, first slice): each measured size must stay at or under
 tests/budgets.json, and a PR may lower a budget but never raise it above the base branch's value.
-Only skill text, root instructions, personal-term lines (scripts/check-public.sh) and the descriptions of
+Only skill text, root instructions, personal-term lines and file paths (scripts/check-public.sh) and the descriptions of
 model-invocable skills are budgeted; new docs (SPEC, guide, CHANGELOG) are not. A skill is model-invocable
 when its frontmatter lacks `disable-model-invocation: true`. User-only descriptions are not budgeted: SPEC 1.2
 measured that they add no first-request tokens.
@@ -31,11 +31,12 @@ def model_invocable_descriptions(root):
     return out
 
 
-def personal_term_lines(root):
+def personal_term_counts(root):
     r = subprocess.run(["bash", str(ROOT / "scripts/check-public.sh")], cwd=root, capture_output=True, text=True, errors="replace")
     m = re.search(r"^count: (\d+)$", r.stdout, re.M)
-    assert m and r.returncode in (0, 1), f"check-public failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}"
-    return int(m.group(1))
+    n = re.search(r"^path_count: (\d+)$", r.stdout, re.M)
+    assert m and n and r.returncode in (0, 1), f"check-public failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}"
+    return int(m.group(1)), int(n.group(1))
 
 
 def counted_line_count(root, p):
@@ -44,6 +45,7 @@ def counted_line_count(root, p):
 
 def measure(root=ROOT):
     descriptions = model_invocable_descriptions(root)
+    term_lines, term_paths = personal_term_counts(root)
     return {
         "skill_md_lines": sum(counted_line_count(root, p)
                               for p in tl.tracked(root, "skills/*/SKILL.md") if (root / p).is_file()),
@@ -53,7 +55,8 @@ def measure(root=ROOT):
         "root_instruction_bytes": sum((root / p).stat().st_size for p in ROOT_INSTRUCTIONS if (root / p).is_file()),
         "model_invocable_skills": len(descriptions),
         "always_loaded_description_chars": sum(len(d) for d in descriptions),
-        "personal_term_lines": personal_term_lines(root),
+        "personal_term_lines": term_lines,
+        "personal_term_paths": term_paths,
     }
 
 

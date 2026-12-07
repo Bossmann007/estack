@@ -8,7 +8,7 @@ pattern=$(printf '%s' "$TERMS_B64" | base64 -d)
 handle=$(printf '%s' "$HANDLE_B64" | base64 -d)
 [ -n "$pattern" ] && [ -n "$handle" ] || { echo "check-public: cannot decode the terms" >&2; exit 2; }
 sep=$'\001'
-echo "check-public: excluded docs/estack/; not searched: UTF-16 files, file names" >&2
+echo "check-public: excluded docs/estack/; not searched: UTF-16 files" >&2
 raw=$(git grep -z -anE -i "$pattern" -- . ':!docs/estack/' | tr '\0' '\001')
 [ $? -le 1 ] || { echo "check-public: git grep failed" >&2; exit 2; }
 record="^[^${sep}]+${sep}[0-9]+${sep}"
@@ -19,4 +19,8 @@ hits=$(printf '%s\n' "$raw" |
 [ -n "$hits" ] && printf '%s\n' "$hits" | tr '\001' ':'
 count=$(printf '%s' "$hits" | grep -ac .)
 echo "count: $count"
+path_count=$(git ls-files -z -- . ':!docs/estack/' | grep -azciE "$pattern")
+[ $? -le 1 ] && [ -n "$path_count" ] || { echo "check-public: path scan failed" >&2; exit 2; }
+git ls-files -z -- . ':!docs/estack/' | grep -azEi "$pattern" | tr '\0' '\n' | sed 's/^/path: /'
+echo "path_count: $path_count"
 [ "$count" -eq 0 ]

@@ -91,6 +91,7 @@ class T(unittest.TestCase):
                 n, r = path_count(files)
                 self.assertEqual(n, expected)
                 self.assertEqual(r.returncode, 1 if "content only" in name else 0)
+        self.assertEqual(path_count({f"a\nb{TERMS[0]}.md": "plain\n"})[0], 1)
         n, r = path_count({f"docs/{TERMS[3]}/README.md": "plain\n"})
         self.assertIn(f"path: docs/{TERMS[3]}/README.md", r.stdout)
         self.assertIn("count: 0", r.stdout)

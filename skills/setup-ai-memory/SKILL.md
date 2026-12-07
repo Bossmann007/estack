@@ -8,7 +8,7 @@ description: >
   stack is in play. Use when the user asks to wire ai-memory, long-horizon wiki
   memory, cross-agent handoffs, or says setup / arrumar ai-memory. Prefer this
   over ad-hoc upstream copy-paste.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Setup ai-memory

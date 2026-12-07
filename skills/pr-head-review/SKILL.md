@@ -7,6 +7,7 @@ description: >
   each check's full output to a log file, then delete the run dir. Use when a review must prove the checks pass on
   the exact head of a PR from a trusted author (Enzo's agents, Dev), on "review the head", "roda os checks no
   SHA", "pr-head-review", or before approving such a PR. Never for PRs from unknown authors.
+disable-model-invocation: true
 ---
 
 # pr-head-review

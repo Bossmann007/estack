@@ -9,7 +9,7 @@ description: >
   the user says "new bot", "novo bot", "cria um bot", "porta o bot X do Grok",
   "add a bot to the team", or wants a persona agent for a recurring job,
   even if they do not say "new-bot". Not for code repos (use /setup-project).
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # New bot
@@ -96,7 +96,7 @@ Check: `grep -n '{{' AGENTS.md` prints nothing before you go on.
 
 - Prefer global skills already installed (`~/.claude/skill-index.md`). Name the ones the bot should use
   in `AGENTS.md`; do not copy them.
-- New third-party skill or agent: run `/prior-art-check` first, copy markdown only, pin the commit, keep the
+- New third-party skill or agent: read `../prior-art-check/SKILL.md` first, copy markdown only, pin the commit, keep the
   license file, and review any script before it runs (as recorded in `~/bots/README.md`).
 - A new skill written for this bot: follow `anthropic-skills:skill-creator` and place it in
   `<bot>/.claude/skills/<name>/SKILL.md`.

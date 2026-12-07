@@ -9,7 +9,7 @@ description: >
   install, or says the repo is missing agent memory, checkpoints, docs/agents, or
   stack integration — even if they do not say "setup-project". Prefer this over
   ad-hoc copying of templates.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Setup project
@@ -42,7 +42,7 @@ Ask two questions up front (one answer each; lead with the recommended default):
 
 2. **Interview depth**
    - **1 — Minimal**: issue tracker (via Matt Pocock setup) + "fill PROJECT.md now?"
-   - **2 — Completo**: everything in 1, plus confirm stack summary, offer codebase-memory index, note poteto/pstack as default for non-trivial work, **offer quality gates** for JS/TS (measure-only; point at kit playbook + `docs/prompts/05-quality-gates-install.md`), **arrumar ai-memory** (install/repair companion via `/setup-ai-memory`; see §6c), remind kit skills `verification-planning` + `blindspot-pass` and the built-in `/simplify`, and point at `docs/02-playbook-onboarding.md` for the stranger path
+   - **2 — Completo**: everything in 1, plus confirm stack summary, offer codebase-memory index, note poteto/pstack as default for non-trivial work, **offer quality gates** for JS/TS (measure-only; point at kit playbook + `docs/prompts/05-quality-gates-install.md`), **arrumar ai-memory** (install/repair companion by reading `../setup-ai-memory/SKILL.md`; see §6c), remind kit skills `verification-planning` + `blindspot-pass` and the built-in `/simplify`, and point at `docs/02-playbook-onboarding.md` for the stranger path
 
 If the user already stated mode/depth in the trigger message, skip the matching question.
 
@@ -56,7 +56,7 @@ Check, do not duplicate:
 |-------|----------------|--------|
 | pstack models | `~/.cursor/rules/pstack-models.mdc` exists | Follow `/setup-pstack` (detect models → confirm → write rule) |
 | Hooks | `~/.cursor/hooks.json` has sessionStart / afterFileEdit / stop | Restore via kit `./scripts/sync-hooks.sh` (**merge-safe** — preserves companions like ai-memory); do not invent a second hook system inside the repo; do not overwrite hooks.json from scratch when companions are present |
-| ai-memory companion | Binary on PATH or `~/Applications/ai-memory/ai-memory`; `curl` `http://127.0.0.1:49374/mcp` → 405; MCP `ai-memory` in `~/.cursor/mcp.json`; hooks.json has kit **and** ai-memory commands | **Repair if broken** via `/setup-ai-memory` (or `scripts/install-ai-memory.sh`). If never installed: depth 1 → one-line note + skip; depth 2 → install/repair in §6c (default recommend yes on this stack). Keep AGENTS/PROJECT/checkpoint authoritative |
+| ai-memory companion | Binary on PATH or `~/Applications/ai-memory/ai-memory`; `curl` `http://127.0.0.1:49374/mcp` → 405; MCP `ai-memory` in `~/.cursor/mcp.json`; hooks.json has kit **and** ai-memory commands | **Repair if broken** by reading `../setup-ai-memory/SKILL.md` (or `scripts/install-ai-memory.sh`). If never installed: depth 1 → one-line note + skip; depth 2 → install/repair in §6c (default recommend yes on this stack). Keep AGENTS/PROJECT/checkpoint authoritative |
 | Plugins | cursor-team-kit, continual-learning, pstack available | If missing, tell user to `/add-plugin` (or install this `cursor-kit` plugin); do not fake plugin install |
 
 Summarize what was OK vs repaired in one short block before continuing.
@@ -154,10 +154,10 @@ If interview depth is **2** and the repo looks JS/TS (`package.json` with js/ts 
 
 ### 6c. ai-memory companion — arrumar (always check; install on depth 2)
 
-Part of stack setup. Delegate to `/setup-ai-memory` — do not reimplement upstream.
+Part of stack setup. Delegate by reading `../setup-ai-memory/SKILL.md` — do not reimplement upstream.
 
-1. **Always (depth 1 + 2):** if companion is installed but broken (no binary, server down, MCP missing, or hooks wiped), **repair** via `/setup-ai-memory` / `scripts/install-ai-memory.sh`. After repair, confirm kit hooks still present (`./scripts/sync-hooks.sh` is merge-safe; check `grep -c ai-memory ~/.cursor/hooks.json`).
-2. **Depth 2 only:** if companion was never installed, **install** it (recommended default on this stack; user may decline once). Point at `docs/prompts/07-ai-memory-wire.md` + `docs/tools/10-ai-memory.md`; verify with the step 4 checks of `/setup-ai-memory`.
+1. **Always (depth 1 + 2):** if companion is installed but broken (no binary, server down, MCP missing, or hooks wiped), **repair** by reading `../setup-ai-memory/SKILL.md` / `scripts/install-ai-memory.sh`. After repair, confirm kit hooks still present (`./scripts/sync-hooks.sh` is merge-safe; check `grep -c ai-memory ~/.cursor/hooks.json`).
+2. **Depth 2 only:** if companion was never installed, **install** it (recommended default on this stack; user may decline once). Point at `docs/prompts/07-ai-memory-wire.md` + `docs/tools/10-ai-memory.md`; verify with the step 4 checks in `../setup-ai-memory/SKILL.md`.
 3. **Depth 1:** if never installed, one line: long-horizon wiki skipped; use depth 2 or `/setup-ai-memory` later (check: `test -x ~/Applications/ai-memory/ai-memory || command -v ai-memory`).
 4. Reminder: new Cursor repos auto-capture once companion is healthy — no per-repo reinstall. Optional `.ai-memory.toml` only if the user wants custom workspace/project naming; check it with `cat`.
 5. **Seed the new project (all depths, when ai-memory is healthy):** run `~/Projects/estack/scripts/seed-project.sh <repo>`. It installs the ai-memory routing snippet + managed skills into the repo (`install-instructions --compact`), applies the cross-project **profile** as a managed block via `ai-memory profile apply` (no-op until >=2 projects share a habit), and, only with `AI_MEMORY_BOOTSTRAP=1` on an existing git repo and user consent (sends repo text to the configured LLM), runs `ai-memory bootstrap`. Handoff/brief delivery at SessionStart needs no repo step.
@@ -199,12 +199,12 @@ Check: each line comes from a step result, none guessed.
 ## Failures
 
 - `~/.cursor/hooks.json` has no kit hooks → run `./scripts/sync-hooks.sh` (merge-safe) and recheck step 1.
-- `curl` to `/mcp` does not return 405 → repair through `/setup-ai-memory`, then rerun the check.
+- `curl` to `/mcp` does not return 405 → repair by reading `../setup-ai-memory/SKILL.md`, then rerun the check.
 - `move_agent_to_root` fails after `git init` → stop and ask the user to open the new folder.
 
 ## Guardrails
 
-- Composition over duplication: delegate to `setup-pstack`, `setup-matt-pocock-skills`, `/setup-ai-memory`; fill `PROJECT.md` from manifests inline (no separate `project-brain` skill)
+- Composition over duplication: delegate to `setup-pstack`, `setup-matt-pocock-skills`, `../setup-ai-memory/SKILL.md`; fill `PROJECT.md` from manifests inline (no separate `project-brain` skill)
 - No competing **episodic** state — AGENTS.md + PROJECT.md + `.claude/state` stay authoritative; ai-memory wiki is an optional long-horizon companion (not a second checkpoint)
 - No Hermes / OMH runtime assumptions
 - Windows users may still use `scripts/install.ps1`; on macOS/Linux prefer `scripts/install.sh`

@@ -7,7 +7,7 @@ description: >
   with contrast-checked colour pairs. Use when building new UI or restyling in Enzo's apps, on
   "estilo", "visual dos meus apps", "tema rosa", "make it look like my apps". Works with
   frontend-design; does not replace it.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # estilo-apps

@@ -12,7 +12,7 @@ description: >
   (primary study loop), selective Matt skills (grilling, research,
   diagnosing-bugs, …), and selective pstack how/why/teach/recall. Does NOT
   solve PBLs or invent enunciados.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Setup PUCPR (faculdade)
@@ -103,7 +103,7 @@ Check, summarize in one short block, then continue:
 | pstack explain trio | plugin skills `how`, `why`, `teach` | Optional code-explain path; distinct from Matt teach |
 | Other study skills | `grilling`/`grill-me`, `research`, `diagnosing-bugs`, `wait-what`, `domain-modeling`, `handoff`; plugin `create-learning-path`; optional `pucpr-canvas` | List present vs missing per `references/skills-wiring.md`; **do not invent** |
 | `/setup-project` already applied | `AGENTS.md` continual-learning sections + `.claude/state/` present | If absent: **offer** run `/setup-project` first (full Cursor stack) **or** continue with **academic-only** scaffold |
-| ai-memory companion (when full stack) | MCP `ai-memory` + server `127.0.0.1:49374` healthy if user also wants kit agent stack | If broken/missing and user chose full stack / already ran `/setup-project`: **repair/arrumar** via `/setup-ai-memory`. Academic-only path: skip with one line |
+| ai-memory companion (when full stack) | MCP `ai-memory` + server `127.0.0.1:49374` healthy if user also wants kit agent stack | If broken/missing and user chose full stack / already ran `/setup-project`: **repair/arrumar** by reading `../setup-ai-memory/SKILL.md`. Academic-only path: skip with one line |
 | Kit templates | `~/Projects/estack/templates/faculdade/` (or this skill’s bundled copies) | Prefer kit path; fall back to files beside this skill |
 | Parent courses dir | `~/PUCPR` exists | Use as default parent for new folders |
 
@@ -187,7 +187,7 @@ Follow `references/skills-wiring.md`. Summary:
    issue tracker Matt, `poteto-mode`/`arena`/`swarm`/`interrogate`, full
    `principle-*` list — point heavy eng at `/setup-project` instead; verify none of them is in `COURSE.md`
 6. **Default: no GitHub issue tracker.** Only if user insists, delegate to
-   `/setup-matt-pocock-skills` / `/setup-project` phase 4; check `docs/agents/` was not created
+   `/setup-matt-pocock-skills` / `../setup-project/SKILL.md` phase 4; check `docs/agents/` was not created
 7. Optional `pucpr-canvas`: detect only (check with `ls`); never fake
 
 ### 5. Continual-learning ready
@@ -267,7 +267,7 @@ Check: each line comes from a step result, none guessed.
 
 ## Guardrails
 
-- Composition over duplication: delegate to `setup-project`, `/setup-ai-memory`, Matt `teach`,
+- Composition over duplication: delegate to `../setup-project/SKILL.md`, `../setup-ai-memory/SKILL.md`, Matt `teach`,
   `grilling`, `create-learning-path`, pstack `how`/`why`/`teach`,
   `pucpr-*` when installed — see
   `references/skills-wiring.md`

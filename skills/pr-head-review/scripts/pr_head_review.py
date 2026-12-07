@@ -11,7 +11,11 @@ Run with `python3 -I`. Every step is its own subcommand so a reviewer runs one s
 
 --dry-run prints the steps without running gh, npm or a check. Exit codes: 0 ok, 1 a step or check failed,
 2 bad usage, 3 no check found. The downloaded code is untrusted: checks run with a scrubbed environment (no
-tokens, HOME inside the run dir) and a timeout, but they still run the repo's own code.
+tokens, HOME inside the run dir; proxy variables are kept so a sandbox proxy still works) and a timeout, but they
+still run the repo's own code.
+
+Before the subcommand: --home-link NAME makes $HOME/NAME a link to the extracted tree for check (a repo whose tests
+read ~/NAME), --env NAME=VALUE (repeatable) sets one variable for check after the scrub.
 """
 
 from __future__ import annotations
@@ -38,6 +42,10 @@ REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9._-]{
 META = "meta.json"
 RUN_RECORD = "run-dir"  # in the log dir: the run dir this script created, for clean
 KEEP_ENV = ("PATH", "LANG", "LC_ALL", "TERM", "TZ")
+PROXY_RE = re.compile(r"(?:npm_config_)?(?:(?:https?|all|no)_?)?proxy", re.I)
+FIXED_ENV = ("home", "tmpdir", "ci", "npm_config_cache")
+ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+LINK_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 
 
 class UsageError(Exception):
@@ -105,9 +113,11 @@ def mark_step(run: Path, meta: dict, step: str) -> None:
     save_meta(run, meta)
 
 
-def check_env(run: Path) -> dict:
-    """Environment for untrusted code: no tokens or other secrets, HOME and caches inside the run dir."""
-    env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
+def check_env(run: Path, extra: dict | None = None) -> dict:
+    """Environment for untrusted code: no tokens or other secrets, HOME and caches inside the run dir; the proxy
+    variables and the --env ones are added."""
+    env = {k: v for k, v in os.environ.items() if k in KEEP_ENV or PROXY_RE.fullmatch(k)}
+    env.update(extra or {})
     home = run / "home"
     home.mkdir(exist_ok=True)
     env.update(HOME=str(home), TMPDIR=str(run / "tmp"), CI="1", npm_config_cache=str(run / "npm-cache"),
@@ -427,7 +437,8 @@ def plan_checks(src: Path) -> list[tuple[str, list[str]]]:
     return []
 
 
-def cmd_check(run_arg: str | None, dry: bool, timeout: int) -> int:
+def cmd_check(run_arg: str | None, dry: bool, timeout: int, extra_env: dict | None = None,
+              home_link: str | None = None) -> int:
     if dry:
         say("step check: scripts/verify, else package.json typecheck/lint/test, else python3 -I -m unittest; "
             "one log file per check in the log dir")
@@ -441,7 +452,11 @@ def cmd_check(run_arg: str | None, dry: bool, timeout: int) -> int:
         say("check: no scripts/verify, package.json checks or Python tests found")
         mark_step(run, meta, "check")
         return 3
-    env = check_env(run)
+    env = check_env(run, extra_env)
+    if home_link:
+        link = Path(env["HOME"]) / home_link
+        if not link.is_symlink():
+            link.symlink_to(src)
     worst = 0
     for name, argv in checks:
         log = logs / f"check-{name}.log"
@@ -500,7 +515,8 @@ def remove_run(run: Path, logs: Path) -> None:
     (logs / RUN_RECORD).unlink(missing_ok=True)
 
 
-def cmd_run(repo: str, sha: str, dry: bool, timeout: int) -> int:
+def cmd_run(repo: str, sha: str, dry: bool, timeout: int, extra_env: dict | None = None,
+            home_link: str | None = None) -> int:
     if dry:
         cmd_fetch(repo, sha, True)
         cmd_install(None, True)
@@ -513,7 +529,7 @@ def cmd_run(repo: str, sha: str, dry: bool, timeout: int) -> int:
         code = cmd_install(str(fetched[0]), False)
         if code:
             return code
-        return cmd_check(str(fetched[0]), False, timeout)
+        return cmd_check(str(fetched[0]), False, timeout, extra_env, home_link)
     finally:
         # Not cmd_clean: it re-reads meta.json, which the checks could have rewritten.
         if fetched is not None and fetched[0].exists():
@@ -528,6 +544,21 @@ def positive_int(value: str) -> int:
     return n
 
 
+def env_pair(value: str) -> tuple[str, str]:
+    name, sep, val = value.partition("=")
+    if not sep or not ENV_NAME_RE.fullmatch(name) or "\n" in val or "\0" in val:
+        raise argparse.ArgumentTypeError("need NAME=VALUE (NAME: letters, digits, _; no newline in VALUE)")
+    if name.lower() in FIXED_ENV:
+        raise argparse.ArgumentTypeError(f"{name} is set by the script")
+    return name, val
+
+
+def link_name(value: str) -> str:
+    if not LINK_NAME_RE.fullmatch(value) or value in (".", ".."):
+        raise argparse.ArgumentTypeError("need one plain name (no '/', no leading '.' or '-')")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 12):
         print("error: needs Python 3.12+ (tarfile extraction filter, unittest exit 5 when no tests ran)",
@@ -536,6 +567,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="pr_head_review.py", description=__doc__.split("\n")[0])
     p.add_argument("--dry-run", action="store_true", help="print the steps, run nothing")
     p.add_argument("--timeout", type=positive_int, default=900, help="seconds per check (default 900)")
+    p.add_argument("--home-link", type=link_name, metavar="NAME", help="check: make $HOME/NAME a link to the extracted tree")
+    p.add_argument("--env", type=env_pair, action="append", default=[], metavar="NAME=VALUE",
+                   help="check: set a variable after the environment scrub (repeatable)")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("fetch", "run"):
         s = sub.add_parser(name)
@@ -552,11 +586,11 @@ def main(argv: list[str] | None = None) -> int:
             cmd_fetch(a.repo, a.sha, a.dry_run)
             return 0
         if a.cmd == "run":
-            return cmd_run(a.repo, a.sha, a.dry_run, a.timeout)
+            return cmd_run(a.repo, a.sha, a.dry_run, a.timeout, dict(a.env), a.home_link)
         if a.cmd == "install":
             return cmd_install(a.run_dir, a.dry_run)
         if a.cmd == "check":
-            return cmd_check(a.run_dir, a.dry_run, a.timeout)
+            return cmd_check(a.run_dir, a.dry_run, a.timeout, dict(a.env), a.home_link)
         return cmd_clean(a.run_dir, a.dry_run)
     except UsageError as exc:
         print(f"usage error: {exc}", file=sys.stderr)

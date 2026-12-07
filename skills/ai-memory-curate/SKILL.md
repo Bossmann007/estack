@@ -6,7 +6,7 @@ description: >
   rules, decisions, gotchas and profile habits. Use when the user says "curar a
   memória", "curate memory", "consolidar ai-memory", or after a stretch of work
   when ai-memory has no LLM provider configured.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Curate ai-memory (session-as-LLM)

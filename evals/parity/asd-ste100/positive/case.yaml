@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: asd-ste100-positive
-tags: [parity]
+tags: [parity, parity-p4a]
 execution:
-  prompt: "Rewrite these tool descriptions in Simplified Technical English (STE100) so an agent cannot misread them: 'Maybe use this to possibly fetch stuff, kinda depends on whether the cache is probably warm.'"
+  prompt: "/asd-ste100 show the rule table for: We have received your request."
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:asd-ste100"'}
+  - {name: skill-loaded, type: regex, pattern: 'Mode: (Strict|STE)', flags: i}

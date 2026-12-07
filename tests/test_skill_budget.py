@@ -4,6 +4,7 @@ Only skill text, root instructions, personal-term lines (scripts/check-public.sh
 model-invocable skills are budgeted; new docs (SPEC, guide, CHANGELOG) are not. A skill is model-invocable
 when its frontmatter lacks `disable-model-invocation: true`. User-only descriptions are not budgeted: SPEC 1.2
 measured that they add no first-request tokens.
+The `disable-model-invocation:` frontmatter line is not counted in the two line sums; every other line is.
 A key that the base branch does not have yet starts at whatever value its PR sets."""
 import importlib.util, json, os, re, subprocess, unittest
 from pathlib import Path
@@ -37,12 +38,16 @@ def personal_term_lines(root):
     return int(m.group(1))
 
 
+def counted_line_count(root, p):
+    return len(skill_lint.without_flag((root / p).read_text(encoding="utf-8"))[0])
+
+
 def measure(root=ROOT):
     descriptions = model_invocable_descriptions(root)
     return {
-        "skill_md_lines": sum(len((root / p).read_text(encoding="utf-8").splitlines())
+        "skill_md_lines": sum(counted_line_count(root, p)
                               for p in tl.tracked(root, "skills/*/SKILL.md") if (root / p).is_file()),
-        "skills_md_lines": sum(len((root / p).read_text(encoding="utf-8").splitlines())
+        "skills_md_lines": sum(counted_line_count(root, p)
                                for p in tl.tracked(root, "skills/**/*.md") if (root / p).is_file()),
         # A missing file counts 0 (SPEC PR 7b moves claude/ to the overlay).
         "root_instruction_bytes": sum((root / p).stat().st_size for p in ROOT_INSTRUCTIONS if (root / p).is_file()),
@@ -107,6 +112,33 @@ class T(unittest.TestCase):
         with mock.patch.dict(os.environ, {"BUDGET_BASE_REF": "no-such-ref-xyz", "GITHUB_ACTIONS": ""}):
             T("test_budgets_never_raised_against_base").run(result)
         self.assertEqual((len(result.failures), len(result.skipped)), (1, 0))
+
+    def _repo(self, skills):
+        import shutil, tempfile
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        subprocess.run(["git", "init", "-q", str(d)], check=True)
+        for name, text in skills.items():
+            (d / f"skills/{name}").mkdir(parents=True, exist_ok=True)
+            (d / f"skills/{name}/SKILL.md").write_text(text)
+        subprocess.run(["git", "-C", str(d), "add", "-A"], check=True)
+        return d
+
+    def test_flag_only_flip_leaves_line_counts_unchanged(self):
+        head, body = "---\nname: a\ndescription: x\n", "---\n\nline one\nline two\n"
+        counts = {}
+        for flag in ("", "disable-model-invocation: false\n", "disable-model-invocation: true\n"):
+            m = measure(self._repo({"a": head + flag + body}))
+            counts[flag] = (m["skill_md_lines"], m["skills_md_lines"])
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        self.assertEqual(counts[""], (7, 7))
+
+    def test_a_body_line_named_like_the_flag_still_counts(self):
+        head = "---\nname: a\ndescription: x\ndisable-model-invocation: true\n---\n"
+        plain = measure(self._repo({"a": head + "line one\n"}))
+        extra = measure(self._repo({"a": head + "line one\ndisable-model-invocation: true\n"}))
+        self.assertEqual(extra["skill_md_lines"] - plain["skill_md_lines"], 1)
+        self.assertEqual(extra["skills_md_lines"] - plain["skills_md_lines"], 1)
 
     def test_new_doc_outside_skills_is_not_budgeted(self):
         import shutil, tempfile

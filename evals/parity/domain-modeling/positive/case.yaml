@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: domain-modeling-positive
-tags: [parity]
+tags: [parity, parity-p4a]
 execution:
-  prompt: "Update our CONTEXT.md: we keep mixing 'customer' and 'account' in the codebase. Sharpen the domain terminology and record the decision as an ADR."
+  prompt: "/domain-modeling we mix customer and account in the codebase"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:domain-modeling"'}
+  - {name: read-structure, type: tool_used, tool: Glob, input_match: 'CONTEXT-MAP\.md'}

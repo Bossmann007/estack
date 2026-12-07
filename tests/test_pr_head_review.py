@@ -1,6 +1,6 @@
 """pr-head-review script: argument validation and step order, offline (stub gh and npm on PATH)."""
 
-import hashlib, io, json, os, re, subprocess, sys, tarfile, tempfile, time, unittest
+import hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/pr-head-review/scripts/pr_head_review.py"
@@ -39,17 +39,17 @@ class T(unittest.TestCase):
         self.calls = self.tmp / "calls.log"
         self.tarball = self.tmp / "head.tar.gz"
         # Stubs log their argv (and whether a token leaked) to one file, so the test sees the real call order.
-        stub = "#!/bin/sh\necho \"%s $* token=${GH_TOKEN:-none} cache=${npm_config_cache:-none}\" >> " + str(self.calls) + "\n"
+        stub = "#!/bin/sh\necho \"%s $* token=${GH_TOKEN:-none} proxy=${HTTPS_PROXY:-none} cache=${npm_config_cache:-none}\" >> " + str(self.calls) + "\n"
         (self.bin / "gh").write_text(stub % "gh" + f'case "$*" in *git/trees*) cat {self.tarball}.tree.json ;; *) cat {self.tarball} ;; esac\n')
         (self.bin / "npm").write_text(stub % "npm" + "exit ${NPM_EXIT:-0}\n")
         for f in ("gh", "npm"):
             (self.bin / f).chmod(0o755)
 
-    def run_script(self, *args):
+    def run_script(self, *args, extra_env=None):
         # npm_config_cache is set on purpose: the stubs log it, and a reviewer running this suite through the
         # skill has one whose path contains "npm"; call matching must use the command name, not a substring.
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "TMPDIR": str(self.tmpdir),
-               "GH_TOKEN": STUB_AUTH, "npm_config_cache": str(self.tmp / "outer-npm-cache")}
+               "GH_TOKEN": STUB_AUTH, "npm_config_cache": str(self.tmp / "outer-npm-cache"), **(extra_env or {})}
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, env=env)
 
     def calls_list(self):
@@ -440,6 +440,103 @@ class T(unittest.TestCase):
         r = self.run_script("run", "o/r", SHA)
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assertEqual(self.leftover_run_dirs(), [])
+
+    PROXY_VARS = {"HTTPS_PROXY": "http://u:p@proxy.test:3128", "http_proxy": "http://u:p@proxy.test:3128",
+                  "NO_PROXY": "localhost", "npm_config_https_proxy": "http://u:p@proxy.test:3128",
+                  "npm_config_noproxy": "localhost", "NPM_TOKEN": STUB_AUTH, "npm_config__authToken": STUB_AUTH}
+
+    def check_log(self, r):
+        return Path(re.search(r"log=(\S+check-verify.log)", r.stdout).group(1)).read_text()
+
+    def test_proxy_variables_reach_install_but_checks_are_offline_by_default(self):
+        make_tarball(self.tarball, {"scripts/verify": "#!/bin/sh\nenv | sort\n", "package.json": "{}", "package-lock.json": "{}"})
+        r = self.run_script("run", "o/r", SHA, extra_env=self.PROXY_VARS)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("proxy=http://u:p@proxy.test:3128", self.commands("npm")[0])
+        log = self.check_log(r)
+        names = [l.split("=")[0] for l in log.splitlines() if "=" in l]
+        self.assertEqual([n for n in names if re.fullmatch(r"(?i)(npm_config_)?(https?_|all_|no_)?proxy", n)], [])
+        self.assertNotIn("u:p@", log)
+        self.assertNotIn(STUB_AUTH, self.commands("npm")[0])
+        self.assertIn("npm-cache", log)
+        self.assertNotIn(str(self.tmp / "outer-npm-cache"), log)
+
+    def test_net_flag_hands_the_proxy_to_the_checks_but_not_tokens(self):
+        make_tarball(self.tarball, {"scripts/verify": "#!/bin/sh\nenv | sort\n"})
+        r = self.run_script("--net", "run", "o/r", SHA, extra_env=self.PROXY_VARS)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = self.check_log(r).splitlines()
+        for line in ("HTTPS_PROXY=http://u:p@proxy.test:3128", "http_proxy=http://u:p@proxy.test:3128", "NO_PROXY=localhost",
+                     "npm_config_https_proxy=http://u:p@proxy.test:3128", "npm_config_noproxy=localhost"):
+            self.assertIn(line, lines)
+        self.assertFalse([l for l in lines if STUB_AUTH in l])
+
+    def test_env_option_can_pass_a_proxy_variable_without_net(self):
+        make_tarball(self.tarball, {"scripts/verify": "#!/bin/sh\necho p=$HTTPS_PROXY\n"})
+        r = self.run_script("--env", "HTTPS_PROXY=http://x.test:1", "run", "o/r", SHA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("p=http://x.test:1", self.check_log(r))
+
+    def test_check_refuses_a_home_that_is_a_symlink(self):
+        make_tarball(self.tarball, {"scripts/verify": "#!/bin/sh\ntouch \"$HOME/pwned\"\n"})
+        r = self.run_script("fetch", "o/r", SHA)
+        run_dir = Path(re.search(r"^run dir: (.+)$", r.stdout, re.M).group(1))
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        shutil.rmtree(run_dir / "home")
+        (run_dir / "home").symlink_to(elsewhere)
+        r = self.run_script("check", str(run_dir))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_home_link_onto_a_real_dir_is_a_usage_error(self):
+        make_tarball(self.tarball, {"scripts/verify": "#!/bin/sh\nmkdir -p \"$HOME/bots\"\n"})
+        r = self.run_script("fetch", "o/r", SHA)
+        run_dir = re.search(r"^run dir: (.+)$", r.stdout, re.M).group(1)
+        self.assertEqual(self.run_script("check", run_dir).returncode, 0)
+        r = self.run_script("--home-link", "bots", "check", run_dir)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_home_link_gives_the_checks_the_extracted_tree_at_home(self):
+        verify = "#!/bin/sh\ntest -f \"$HOME/bots/marker.txt\" || { echo no-home-bots; exit 1; }\ncd \"$HOME/bots\" && pwd -P\n"
+        make_tarball(self.tarball, {"scripts/verify": verify, "marker.txt": "x"})
+        r = self.run_script("run", "o/r", SHA)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        r = self.run_script("--home-link", "bots", "run", "o/r", SHA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = Path(re.search(r"log=(\S+check-verify.log)", r.stdout).group(1)).read_text()
+        self.assertIn("/extract/o-r-", log)
+        self.assertEqual(self.leftover_run_dirs(), [])
+
+    def test_home_link_survives_a_second_check_on_the_same_run_dir(self):
+        make_tarball(self.tarball, {"scripts/verify": "#!/bin/sh\ntest -f \"$HOME/bots/marker.txt\"\n", "marker.txt": "x"})
+        r = self.run_script("fetch", "o/r", SHA)
+        run_dir = re.search(r"^run dir: (.+)$", r.stdout, re.M).group(1)
+        for _ in range(2):
+            r = self.run_script("--home-link", "bots", "check", run_dir)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_env_option_sets_a_variable_for_the_checks_after_the_scrub(self):
+        make_tarball(self.tarball, {"scripts/verify": "#!/bin/sh\necho allow=${VERIFY_ALLOW_SKIP:-unset} home=$HOME\n"})
+        r = self.run_script("--env", "VERIFY_ALLOW_SKIP=1", "run", "o/r", SHA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = Path(re.search(r"log=(\S+check-verify.log)", r.stdout).group(1)).read_text()
+        self.assertIn("allow=1 home=" + str(self.tmpdir), log)
+
+    def test_bad_home_link_and_env_options_exit_2_and_call_nothing(self):
+        bad = [["--home-link", "../x"], ["--home-link", "a/b"], ["--home-link", "."], ["--home-link", ".."],
+               ["--home-link", ""], ["--home-link", "-x"], ["--env", "NOEQUALS"], ["--env", "1X=1"], ["--env", "=v"],
+               ["--env", "A-B=1"], ["--env", "A=\n"], ["--env", "HOME=/x"], ["--env", "npm_config_cache=/x"], ["--env", "NPM_CONFIG_CACHE=/x"],
+               ["--env", "GITHUB_TOKEN=x"], ["--env", "my_secret=x"], ["--env", "DB_PASSWD=x"], ["--env", "SSH_AUTH_SOCK=x"],
+               ["--env", "AWS_ACCESS_KEY_ID=x"], ["--env", "SESSION_COOKIE=x"], ["--env", "npm_config__authToken=x"],
+               ["--env", "LD_PRELOAD=x"], ["--env", "dyld_insert_libraries=x"], ["--env", "NODE_OPTIONS=x"],
+               ["--env", "PYTHONPATH=x"], ["--env", "BASH_ENV=x"], ["--env", "ENV=x"], ["--env", "path=x"],
+               ["--env", "GIT_CONFIG_COUNT=1"]]
+        for opts in bad:
+            r = self.run_script(*opts, "run", "o/r", SHA)
+            self.assertEqual(r.returncode, 2, (opts, r.stdout, r.stderr))
+        self.assertEqual(self.calls_list(), [])
 
 
 if __name__ == "__main__":

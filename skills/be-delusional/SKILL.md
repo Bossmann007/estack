@@ -9,6 +9,7 @@ description: >
   "push this way harder", "make this prompt more aggressive", "order of
   magnitude version". NOT FOR: routine mechanical edits, unrelated scope creep,
   or tasks needing a minimal patch.
+disable-model-invocation: true
 ---
 
 # Be delusional

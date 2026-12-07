@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: be-delusional-positive
-tags: [parity]
+tags: [parity, parity-p4a]
 execution:
-  prompt: "10x this prompt: 'Make the build faster.' Push it way harder, give me the order-of-magnitude version, rewrite it and stop for my approval."
+  prompt: "/be-delusional make the build faster"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:be-delusional"'}
+  - {name: skill-loaded, type: regex, pattern: 'tame ceiling', flags: i}

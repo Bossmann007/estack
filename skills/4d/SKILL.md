@@ -5,6 +5,7 @@ description: >
   the user, one card at a time, to plan how they work with AI. Use at a
   project start (before a spec) or after a grilling/brainstorm round, or on
   "/4d", "4D", "AI fluency". Not for every task: skip small edits and routine work.
+disable-model-invocation: true
 ---
 
 # 4d

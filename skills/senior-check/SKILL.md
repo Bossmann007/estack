@@ -28,10 +28,10 @@ print. It checks the repo root only: a monorepo's sub-packages need a manual loo
   `.gitleaksignore` by fingerprint, in a PR), a real key means "tell Enzo to rotate it" (never print the value).
 
 ## 2. Judge what a script cannot (read, then cite `file:line`; only the current phase or the open PR)
-
 1. **emode was followed**: SPEC approved before code (check `git log --name-only`); scope frozen during the PR; docs
    (SPEC, ADR, README) changed in the same PR as the behavior; `blindspot-pass` and a fresh review on large changes.
-2. **Tests prove behavior**: new behavior has a test that fails without it; none skipped or deleted (check `git diff --stat -- tests`).
+2. **Tests prove behavior**: new behavior has a test that fails without it; none skipped or deleted unless the PR body says why
+   (check `git diff --stat <base>...HEAD -- tests test` and `git diff <base>...HEAD -- tests test | grep -nE '^\+.*\b(skip|xfail|only)\b'`).
 3. **Dependencies**: run the ecosystem's audit (`npm audit --omit=dev`, `uv pip list --outdated` or `pip-audit`,
    `dotnet list package --vulnerable`); report high/critical only (confirm each). A major version behind with a known CVE is a FAIL.
 4. **Default approaches**: `principles` part A (read `../principles/SKILL.md`); check the ones that apply to code. Each is a default,

@@ -102,7 +102,7 @@ Check, summarize in one short block, then continue:
 | Matt `/teach` | kit skill `teach` (MISSION / lessons workspace skill) | Primary study skill — required for full teach wiring; if missing, say so |
 | pstack explain trio | plugin skills `how`, `why`, `teach` | Optional code-explain path; distinct from Matt teach |
 | Other study skills | `grilling`/`grill-me`, `research`, `diagnosing-bugs`, `wait-what`, `domain-modeling`, `handoff`; plugin `create-learning-path`; optional `pucpr-canvas` | List present vs missing per `references/skills-wiring.md`; **do not invent** |
-| `/setup-project` already applied | `AGENTS.md` continual-learning sections + `.claude/state/` present | If absent: **offer** run `/setup-project` first (full Cursor stack) **or** continue with **academic-only** scaffold |
+| `/setup-project` already applied | `AGENTS.md` continual-learning sections + `.claude/state/` present | If absent: **offer** run `/setup-project` first (full Cursor stack; if yes, read `../setup-project/SKILL.md`) **or** continue with **academic-only** scaffold |
 | ai-memory companion (when full stack) | MCP `ai-memory` + server `127.0.0.1:49374` healthy if user also wants kit agent stack | If broken/missing and user chose full stack / already ran `/setup-project`: **repair/arrumar** by reading `../setup-ai-memory/SKILL.md`. Academic-only path: skip with one line |
 | Kit templates | `~/Projects/estack/templates/faculdade/` (or this skill’s bundled copies) | Prefer kit path; fall back to files beside this skill |
 | Parent courses dir | `~/PUCPR` exists | Use as default parent for new folders |

@@ -2,9 +2,9 @@
 name: senior-check
 description: >
   Read-only audit of whether a repo is built the way a senior engineer would: process (emode steps, verify, CI, PR
-  flow), versions (lockfile, pinned runtime, tags matching the manifest, changelog), docs (README, SPEC, ADRs),
-  git hygiene, secrets, and the default approaches in `principles` part A. Use on "senior check", "estamos fazendo
-  certo?", "boas práticas", "auditoria do projeto", before a PR that ends a phase, or when emode §5 calls it.
+  flow), versions (lockfile, pinned runtime, tags matching the manifest, changelog), docs (README, SPEC, ADRs), git
+  hygiene, secrets, and the default approaches in `principles` part A (`../principles/SKILL.md`). Use on "senior check",
+  "estamos fazendo certo?", "boas práticas", "auditoria do projeto", before a PR that ends a phase, or when emode §5 calls it.
 disable-model-invocation: true
 ---
 
@@ -21,29 +21,29 @@ check: PASS / WARN / FAIL with evidence; exit 0 = no FAIL, 1 = FAIL, 2 = bad usa
 print. It checks the repo root only: a monorepo's sub-packages need a manual look.
 
 - FAIL: blocks closing the phase, not the "built" of one change (no verify, verify red, commits only on this disk,
-  most recent commits on the default branch without a PR, manifest without a committed lockfile, no README, secret
-  in history).
+  latest default-branch commits without a PR, manifest without a committed lockfile, no README, secret in history).
 - WARN: a gap a senior would close soon (no CI, runtime not pinned, tag behind the manifest, no CHANGELOG, no ADRs,
   SPEC without `Approved:`, a few direct commits: rebase-merged PRs look direct, so confirm before reporting).
-- gitleaks FAIL: triage with `gitleaks git . --redact -v` before you report it; a demo fixture is a false positive,
-  a real key means "tell Enzo to rotate it" (never print the value). A triaged false positive goes to
-  `.gitleaksignore` by fingerprint, in a PR.
+- gitleaks FAIL: triage with `gitleaks git . --redact -v` first; a demo fixture is a false positive (add it to
+  `.gitleaksignore` by fingerprint, in a PR), a real key means "tell Enzo to rotate it" (never print the value).
 
-## 2. Judge what a script cannot (read, then cite `file:line`)
-
-Only for the current phase or the open PR, not the whole history:
-
-1. **emode was followed**: SPEC written and approved before code; scope frozen during the PR; docs (SPEC, ADR,
-   README) changed in the same PR as the behavior; `blindspot-pass` and a fresh review on large changes.
-2. **Tests prove behavior**: new behavior has a test that would fail without it; no skipped or deleted tests to get green.
+## 2. Judge what a script cannot (read, then cite `file:line`; only the current phase or the open PR)
+1. **emode was followed**: SPEC approved before code (check `git log --name-only`); scope frozen during the PR; docs
+   (SPEC, ADR, README) changed in the same PR as the behavior; `blindspot-pass` and a fresh review on large changes.
+2. **Tests prove behavior**: new behavior has a test that fails without it; none skipped or deleted unless the PR body says why
+   (check `git diff --stat <base>...HEAD -- tests test` and `git diff <base>...HEAD -- tests test | grep -nE '^\+.*(\b(skip(Test|If|Unless|if)?|xfail|xit|xdescribe)\b|\.(only|todo)\b)'`).
 3. **Dependencies**: run the ecosystem's audit (`npm audit --omit=dev`, `uv pip list --outdated` or `pip-audit`,
-   `dotnet list package --vulnerable`); report high/critical only. A major version behind with a known CVE is a FAIL.
-4. **Default approaches**: `principles` part A (Engineering); check the ones that apply to code. Each is a default,
+   `dotnet list package --vulnerable`); report high/critical only (confirm each). A major version behind with a known CVE is a FAIL.
+4. **Default approaches**: `principles` part A (read `../principles/SKILL.md`); check the ones that apply to code. Each is a default,
    not a law: a different choice is fine when it is written down (ADR or PR body) with the reason.
 5. **Performance**: if the project has a budget, it is checked in `scripts/verify`; if not, say so (see `performance`).
 
 ## 3. Report
 
 Lead with the verdict (`pronto para seguir` / `seguir depois de N correções`), then at most 5 findings, worst first,
-each as cause and fix with evidence (script line or `file:line`). End with the one next step. A finding that needs
-code becomes an `/emode` task (T3 Code brief), not a fix inside this skill.
+each as cause and fix, verified against its script line or `file:line`. End with the one next step. A finding that
+needs code becomes an `/emode` task (T3 Code brief), not a fix inside this skill.
+
+## Failures
+- `scripts/senior-check.sh` exits 2 -> bad usage or a path outside a git repo; pass a path inside the repo, and say the audit did not run.
+- `../principles/SKILL.md` does not resolve -> say part A was not checked; do not recite it from memory.

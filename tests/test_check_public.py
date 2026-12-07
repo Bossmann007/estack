@@ -29,6 +29,13 @@ def run(files):
     return r.returncode, int(m.group(1)), r.stderr
 
 
+def path_count(files):
+    r = run_raw(files)
+    m = re.search(r"^path_count: (\d+)$", r.stdout, re.M)
+    assert m, f"no path_count line: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}"
+    return int(m.group(1)), r
+
+
 class T(unittest.TestCase):
     def test_allowed_spans_and_exclusion_pass(self):
         ok = {
@@ -69,6 +76,25 @@ class T(unittest.TestCase):
         for name, (files, count) in bad.items():
             with self.subTest(name):
                 self.assertEqual(run(files)[:2], (0 if count == 0 else 1, count))
+
+    def test_term_in_a_path_counts_as_a_path_not_a_line(self):
+        bad = {
+            "term in a directory": ({f"docs/{TERMS[3]}/README.md": "plain\n"}, 1),
+            "term in a file name, uppercase": ({f"{TERMS[4].upper()}.md": "plain\n"}, 1),
+            "colon in the path": ({f"d:e/{TERMS[1]}.md": "plain\n"}, 1),
+            "two paths": ({f"{TERMS[0]}.md": "plain\n", f"x/{TERMS[2]}.md": "plain\n", "ok.md": "plain\n"}, 2),
+            "term in the content only": ({"a.md": f"{TERMS[0]}\n"}, 0),
+            "excluded docs/estack/": ({f"docs/estack/{TERMS[0]}.md": "plain\n"}, 0),
+        }
+        for name, (files, expected) in bad.items():
+            with self.subTest(name):
+                n, r = path_count(files)
+                self.assertEqual(n, expected)
+                self.assertEqual(r.returncode, 1 if "content only" in name else 0)
+        self.assertEqual(path_count({f"{TERMS[0]}\n{TERMS[1]}.md": "plain\n"})[0], 1)
+        n, r = path_count({f"docs/{TERMS[3]}/README.md": "plain\n"})
+        self.assertIn(f"path: docs/{TERMS[3]}/README.md", r.stdout)
+        self.assertIn("count: 0", r.stdout)
 
     def test_unparsable_path_is_an_error_not_a_miss(self):
         r = run_raw({"a\nb.md": f"{TERMS[0]}\n"})

@@ -15,7 +15,7 @@ full Cursor agent repo.
 | MCP / hooks | `~/.cursor/mcp.json`, `hooks.json` | repair by reading `../../setup-project/SKILL.md`, not this skill |
 
 Global work for `setup-pucpr`: **detect** teaching skills; **offer**
-`/setup-project` if the user wants full stack. Do not invent missing Canvas
+`/setup-project` if the user wants full stack (if yes, read `../../setup-project/SKILL.md`). Do not invent missing Canvas
 or teach skills.
 
 ## Per-disciplina — created/updated by this skill

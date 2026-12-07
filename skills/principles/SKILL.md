@@ -70,9 +70,9 @@ Each block: **Default**, **Different when**, **Check** (a command, a file, or a 
 ### 7. Pinned versions
 
 - Default: dependencies locked with versions and hashes (e.g. `uv.lock`), GitHub Actions by SHA, language version
-  pinned. Upgrading is a deliberate change in its own PR. Source: `senior-check` dependency checks + Lindy (below).
+  pinned. Upgrading is a deliberate change in its own PR. Source: `../senior-check/SKILL.md` dependency checks + Lindy (below).
 - Different when: a one-afternoon local experiment.
-- Check: `senior-check` lockfile and runtime lines; `grep -n 'uses:' .github/workflows/*` shows SHAs.
+- Check: `../senior-check/SKILL.md` lockfile and runtime lines; `grep -n 'uses:' .github/workflows/*` shows SHAs.
 
 ### 8. Public behavior changes on purpose
 

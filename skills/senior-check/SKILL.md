@@ -2,9 +2,9 @@
 name: senior-check
 description: >
   Read-only audit of whether a repo is built the way a senior engineer would: process (emode steps, verify, CI, PR
-  flow), versions (lockfile, pinned runtime, tags matching the manifest, changelog), docs (README, SPEC, ADRs),
-  git hygiene, secrets, and the default approaches in `principles` part A. Use on "senior check", "estamos fazendo
-  certo?", "boas práticas", "auditoria do projeto", before a PR that ends a phase, or when emode §5 calls it.
+  flow), versions (lockfile, pinned runtime, tags matching the manifest, changelog), docs (README, SPEC, ADRs), git
+  hygiene, secrets, and the default approaches in `principles` part A (`../principles/SKILL.md`). Use on "senior check",
+  "estamos fazendo certo?", "boas práticas", "auditoria do projeto", before a PR that ends a phase, or when emode §5 calls it.
 disable-model-invocation: true
 ---
 
@@ -31,7 +31,7 @@ print. It checks the repo root only: a monorepo's sub-packages need a manual loo
 
 1. **emode was followed**: SPEC approved before code (check `git log --name-only`); scope frozen during the PR; docs
    (SPEC, ADR, README) changed in the same PR as the behavior; `blindspot-pass` and a fresh review on large changes.
-2. **Tests prove behavior**: new behavior has a test that fails without it (check `git diff --stat`); none skipped or deleted.
+2. **Tests prove behavior**: new behavior has a test that fails without it; none skipped or deleted (check `git diff --stat -- tests`).
 3. **Dependencies**: run the ecosystem's audit (`npm audit --omit=dev`, `uv pip list --outdated` or `pip-audit`,
    `dotnet list package --vulnerable`); report high/critical only (confirm each). A major version behind with a known CVE is a FAIL.
 4. **Default approaches**: `principles` part A (read `../principles/SKILL.md`); check the ones that apply to code. Each is a default,

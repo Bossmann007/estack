@@ -11,11 +11,12 @@ Run with `python3 -I`. Every step is its own subcommand so a reviewer runs one s
 
 --dry-run prints the steps without running gh, npm or a check. Exit codes: 0 ok, 1 a step or check failed,
 2 bad usage, 3 no check found. The downloaded code is untrusted: checks run with a scrubbed environment (no
-tokens, HOME inside the run dir; proxy variables are kept so a sandbox proxy still works) and a timeout, but they
-still run the repo's own code.
+tokens, HOME inside the run dir, no proxy variables) and a timeout, but they still run the repo's own code.
 
-Before the subcommand: --home-link NAME makes $HOME/NAME a link to the extracted tree for check (a repo whose tests
-read ~/NAME), --env NAME=VALUE (repeatable) sets one variable for check after the scrub.
+Before the subcommand: --net hands the proxy variables to check (they can carry the proxy credential; install always
+gets them), --home-link NAME makes $HOME/NAME a link to the extracted tree for check (a repo whose tests read ~/NAME),
+--env NAME=VALUE (repeatable) sets one variable for check after the scrub; names that look like secrets or that load
+code are refused.
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ RUN_RECORD = "run-dir"  # in the log dir: the run dir this script created, for c
 KEEP_ENV = ("PATH", "LANG", "LC_ALL", "TERM", "TZ")
 PROXY_RE = re.compile(r"(?:npm_config_)?(?:(?:https?|all|no)_?)?proxy", re.I)
 FIXED_ENV = ("home", "tmpdir", "ci", "npm_config_cache")
+DENY_ENV_RE = re.compile(r".*(?:TOKEN|SECRET|PASSWORD|PASSWD|AUTH|KEY|COOKIE|CREDENTIAL).*|(?:LD_|DYLD_|PYTHON|GIT_CONFIG_).*|"
+                         r"NODE_OPTIONS|BASH_ENV|ENV|PATH", re.I)
 ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 LINK_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 
@@ -113,12 +116,14 @@ def mark_step(run: Path, meta: dict, step: str) -> None:
     save_meta(run, meta)
 
 
-def check_env(run: Path, extra: dict | None = None) -> dict:
+def check_env(run: Path, extra: dict | None = None, net: bool = False) -> dict:
     """Environment for untrusted code: no tokens or other secrets, HOME and caches inside the run dir; the proxy
-    variables and the --env ones are added."""
-    env = {k: v for k, v in os.environ.items() if k in KEEP_ENV or PROXY_RE.fullmatch(k)}
+    variables only with net, then the --env ones."""
+    env = {k: v for k, v in os.environ.items() if k in KEEP_ENV or (net and PROXY_RE.fullmatch(k))}
     env.update(extra or {})
     home = run / "home"
+    if home.is_symlink():
+        raise UsageError(f"{home} is a link: not a home this script made")
     home.mkdir(exist_ok=True)
     env.update(HOME=str(home), TMPDIR=str(run / "tmp"), CI="1", npm_config_cache=str(run / "npm-cache"),
                npm_config_update_notifier="false", PYTHONDONTWRITEBYTECODE="1")
@@ -312,7 +317,7 @@ def cmd_install(run_arg: str | None, dry: bool) -> int:
         return 1
     log = logs / "install.log"
     with open(log, "wb") as out:
-        code = run_logged(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], src, check_env(run), out, 1800)
+        code = run_logged(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], src, check_env(run, net=True), out, 1800)
     say(f"install exit={code} log={log}")
     mark_step(run, meta, "install")
     return 0 if code == 0 else 1
@@ -438,7 +443,7 @@ def plan_checks(src: Path) -> list[tuple[str, list[str]]]:
 
 
 def cmd_check(run_arg: str | None, dry: bool, timeout: int, extra_env: dict | None = None,
-              home_link: str | None = None) -> int:
+              home_link: str | None = None, net: bool = False) -> int:
     if dry:
         say("step check: scripts/verify, else package.json typecheck/lint/test, else python3 -I -m unittest; "
             "one log file per check in the log dir")
@@ -452,11 +457,14 @@ def cmd_check(run_arg: str | None, dry: bool, timeout: int, extra_env: dict | No
         say("check: no scripts/verify, package.json checks or Python tests found")
         mark_step(run, meta, "check")
         return 3
-    env = check_env(run, extra_env)
+    env = check_env(run, extra_env, net)
     if home_link:
         link = Path(env["HOME"]) / home_link
         if not link.is_symlink():
-            link.symlink_to(src)
+            try:
+                link.symlink_to(src)
+            except FileExistsError as exc:
+                raise UsageError(f"--home-link: {link} already exists and is not a link") from exc
     worst = 0
     for name, argv in checks:
         log = logs / f"check-{name}.log"
@@ -516,7 +524,7 @@ def remove_run(run: Path, logs: Path) -> None:
 
 
 def cmd_run(repo: str, sha: str, dry: bool, timeout: int, extra_env: dict | None = None,
-            home_link: str | None = None) -> int:
+            home_link: str | None = None, net: bool = False) -> int:
     if dry:
         cmd_fetch(repo, sha, True)
         cmd_install(None, True)
@@ -529,7 +537,7 @@ def cmd_run(repo: str, sha: str, dry: bool, timeout: int, extra_env: dict | None
         code = cmd_install(str(fetched[0]), False)
         if code:
             return code
-        return cmd_check(str(fetched[0]), False, timeout, extra_env, home_link)
+        return cmd_check(str(fetched[0]), False, timeout, extra_env, home_link, net)
     finally:
         # Not cmd_clean: it re-reads meta.json, which the checks could have rewritten.
         if fetched is not None and fetched[0].exists():
@@ -550,6 +558,8 @@ def env_pair(value: str) -> tuple[str, str]:
         raise argparse.ArgumentTypeError("need NAME=VALUE (NAME: letters, digits, _; no newline in VALUE)")
     if name.lower() in FIXED_ENV:
         raise argparse.ArgumentTypeError(f"{name} is set by the script")
+    if DENY_ENV_RE.fullmatch(name):
+        raise argparse.ArgumentTypeError(f"{name} looks like a secret or loads code: refused")
     return name, val
 
 
@@ -567,6 +577,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="pr_head_review.py", description=__doc__.split("\n")[0])
     p.add_argument("--dry-run", action="store_true", help="print the steps, run nothing")
     p.add_argument("--timeout", type=positive_int, default=900, help="seconds per check (default 900)")
+    p.add_argument("--net", action="store_true", help="check: keep the proxy variables (they can carry the proxy credential)")
     p.add_argument("--home-link", type=link_name, metavar="NAME", help="check: make $HOME/NAME a link to the extracted tree")
     p.add_argument("--env", type=env_pair, action="append", default=[], metavar="NAME=VALUE",
                    help="check: set a variable after the environment scrub (repeatable)")
@@ -586,11 +597,11 @@ def main(argv: list[str] | None = None) -> int:
             cmd_fetch(a.repo, a.sha, a.dry_run)
             return 0
         if a.cmd == "run":
-            return cmd_run(a.repo, a.sha, a.dry_run, a.timeout, dict(a.env), a.home_link)
+            return cmd_run(a.repo, a.sha, a.dry_run, a.timeout, dict(a.env), a.home_link, a.net)
         if a.cmd == "install":
             return cmd_install(a.run_dir, a.dry_run)
         if a.cmd == "check":
-            return cmd_check(a.run_dir, a.dry_run, a.timeout, dict(a.env), a.home_link)
+            return cmd_check(a.run_dir, a.dry_run, a.timeout, dict(a.env), a.home_link, a.net)
         return cmd_clean(a.run_dir, a.dry_run)
     except UsageError as exc:
         print(f"usage error: {exc}", file=sys.stderr)

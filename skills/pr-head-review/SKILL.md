@@ -31,12 +31,11 @@ One command for the whole procedure (the run dir is deleted even when a step fai
 python3 -I scripts/pr_head_review.py run <owner>/<repo> <sha>
 ```
 
-Or step by step, to read the code between steps (each step prints the run dir or log path it used), one command each:
-`python3 -I scripts/pr_head_review.py` followed by `fetch <owner>/<repo> <sha>`, then `install <run-dir>`, `check <run-dir>`
-and `clean <run-dir>`.
+Or step by step, to read the code between steps (each prints the run dir or log path it used), one command each after
+`python3 -I scripts/pr_head_review.py`: `fetch <owner>/<repo> <sha>`, then `install <run-dir>`, `check <run-dir>`, `clean <run-dir>`.
 
 `--dry-run` (before the subcommand) prints the steps and runs nothing. `--timeout <s>` sets the limit per check
-(default 900); `--home-link` and `--env`: see Sandbox.
+(default 900). `--net`, `--home-link` and `--env`, also before the subcommand: see Sandbox.
 
 ## What each step does
 
@@ -68,10 +67,10 @@ and `clean <run-dir>`.
      that script; otherwise the plain tool when it is a dependency (`tsc --noEmit` with a `tsconfig.json`,
      `eslint .`, `vitest run`) through `npx --no-install`.
    - Python (`pyproject.toml`, `setup.py` or `tests/*.py`), also when `package.json` planned no check:
-     `<python> -I -m unittest discover -s tests` with the same Python that runs the script, plus `-t .` when `tests/__init__.py` exists so tests can import the
-     package from the repo root (`-I` keeps the cwd off `sys.path`). "Ran 0 tests" (exit 5, e.g. pytest-style tests)
-     is reported as no checks (exit 3). When the repo documents another command (pytest, tox), run it yourself in the
-     run dir between `check` and `clean`, with its output in a file.
+     `<python> -I -m unittest discover -s tests` with the same Python that runs the script, plus `-t .` when
+     `tests/__init__.py` exists (tests import the package from the repo root). "Ran 0 tests" (exit 5) is reported as
+     no checks (exit 3). For another documented command (pytest, tox), run it yourself in the run dir between `check`
+     and `clean`, output to a file.
    - Nothing matched: exit 3. Report "no checks found", not a pass.
 4. **logs**: each check's full output goes to `<log-dir>/check-<name>.log` (install and fetch too). The console shows
    only `check <name> exit=<n> log=<path>` (RTK hides lines such as `console.log`): read the log file.
@@ -82,12 +81,10 @@ Exit codes: 0 all checks passed, 1 a step or a check failed, 2 bad usage, 3 no c
 
 ## Failures and limits (say them in the review when they apply)
 
-- Not isolation. The script removes tokens from the checks' environment (only `PATH`, `LANG`, `LC_ALL`, `TERM`, `TZ`
-  and proxy variables are kept; a proxy URL can carry credentials, which the checks then see), sets `HOME` and
-  `TMPDIR` inside the run dir and sets `CI=1`. The checks still run as you: the real home is one `getpwuid` away, the
-  keychain and your files are readable, the network is open. Hence trusted authors only, and read the diff of
-  `scripts/verify`, `package.json` scripts and test setup before `check`.
-  Follow-up, not built: a `sandbox-exec` profile (no network, writes only in the run dir).
+- Not isolation. The script removes tokens from the checks' environment (only `PATH`, `LANG`, `LC_ALL`, `TERM` and `TZ`
+  are kept), sets `HOME` and `TMPDIR` inside the run dir and sets `CI=1`. The checks still run as you: the real home is
+  one `getpwuid` away, the keychain and your files are readable, the network is open outside a sandbox. Hence trusted
+  authors only, and read the diff of `scripts/verify`, `package.json` scripts and test setup before `check`.
 - Each step's process group is killed when the step ends or times out. A child that calls `setsid` (or
   `nohup`/`daemonize`) leaves that group and survives the step and `clean`; check `ps` after a suspicious run.
 - A check whose tool reads the home through `$HOME` fails here (cursor-kit's `agnix` step needs `~/AGENTS.md`).
@@ -102,12 +99,15 @@ Exit codes: 0 all checks passed, 1 a step or a check failed, 2 bad usage, 3 no c
 
 ## Sandbox
 
-Proxy variables the sandbox sets reach `npm ci` and the checks; the npm cache is always `<run-dir>/npm-cache`. Before
-the subcommand, `--home-link <name>` makes `$HOME/<name>` the extracted tree and `--env NAME=VALUE` sets a variable
-after the scrub. The bots repo (tests read `~/bots`; its gate suite skips 17 Dippy tests as of bots@ba8227d, as the
-git-ignored `scripts/gate/vendor/Dippy` is not in the tarball) needs `--home-link bots --env VERIFY_ALLOW_SKIP=1`:
-`OK (skipped=17)` and exit 0 is `pass (17 Dippy tests skipped)`. Without `--env`, verify stops at the gate (exit 1):
-report `env limit (Dippy skips)`. A skip that is not a Dippy one, `FAIL`, `ERROR` or `Traceback` is a finding.
+Checks are offline by default: no proxy variables; only `npm ci` gets the ones the sandbox sets. A proxy needs its
+credential (`user:pass@`), so `--net` hands PR code that credential and the sandbox's network: use it only if a check needs
+it. Where `ps` is allowed, a check can still read it from this script's environment. Never quote env lines or proxy URLs
+from a log. `--home-link <name>` makes `$HOME/<name>` the extracted tree; `--env NAME=VALUE` sets one after the scrub
+(secret-like or code-loading names are refused; a secret in it stays in argv and history). The bots repo (tests read
+`~/bots`; gate skips 17 Dippy tests: git-ignored `vendor/Dippy`) needs `--home-link bots --env VERIFY_ALLOW_SKIP=1`, which
+disables its skip guard: read the PR's `scripts/verify` diff first. The log shows only the count: it must equal the
+`@needs_dippy` uses in `test_gate.py`, and exit 0 is `pass (Dippy tests skipped)`. Without `--env` verify stops at the gate
+(exit 1): `env limit (Dippy skips)`. A `FAIL`, `ERROR` or `Traceback` is a finding.
 
 ## Report
 

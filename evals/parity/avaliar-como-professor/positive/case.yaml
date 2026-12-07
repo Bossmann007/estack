@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: avaliar-como-professor-positive
-tags: [parity]
+tags: [parity, parity-p4b]
 execution:
-  prompt: "Avalia como o professor: que nota eu tiro neste trabalho da faculdade? Corrige como o professor, por critério da rubrica, antes de eu entregar."
+  prompt: "/avaliar-como-professor"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:avaliar-como-professor"'}
+  - {name: skill-loaded, type: regex, pattern: 'plano de ensino', flags: i}

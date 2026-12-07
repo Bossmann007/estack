@@ -7,7 +7,7 @@ description: >
   markitdown, extrair texto de PDF/slides/Word/Excel, or needs LLM-ready
   Markdown from office/binary files — even if they do not say "digest-files".
   Prefer this over ad-hoc pdftotext or manual copy-paste.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Digest files (MarkItDown)

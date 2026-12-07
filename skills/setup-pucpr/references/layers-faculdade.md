@@ -12,7 +12,7 @@ full Cursor agent repo.
 | pstack plugin | Cursor plugin UI | `how`, `why`, pstack `teach`, `recall`, … (code-explain — not Matt teach) |
 | Teaching plugins | Cursor plugin UI | e.g. teaching (`create-learning-path`), optional `pucpr-*` |
 | Rules | `~/.cursor/rules/*.mdc` | stack rules; do **not** copy into course by default |
-| MCP / hooks | `~/.cursor/mcp.json`, `hooks.json` | repair via `/setup-project`, not this skill |
+| MCP / hooks | `~/.cursor/mcp.json`, `hooks.json` | repair by reading `../../setup-project/SKILL.md`, not this skill |
 
 Global work for `setup-pucpr`: **detect** teaching skills; **offer**
 `/setup-project` if the user wants full stack. Do not invent missing Canvas

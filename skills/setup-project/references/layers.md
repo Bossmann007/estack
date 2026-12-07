@@ -26,12 +26,12 @@ Global repair (phase 0) only when something above is missing or broken. Do not c
 | Eng. skills config | `docs/agents/*` | issue-tracker, domain, optional triage-labels |
 | Domain docs | `CONTEXT.md` + `docs/adr/` | Created lazily by domain-modeling unless interview depth 2 asks to scaffold empty dirs |
 
-Long-horizon wiki (opt-in) lives in the **ai-memory** data dir / server — not under the repo `.claude/state/`. See `/setup-ai-memory`.
+Long-horizon wiki (opt-in) lives in the **ai-memory** data dir / server — not under the repo `.claude/state/`. See `../../setup-ai-memory/SKILL.md`.
 
 ## External sources (do not fork into the skill body)
 
 - Templates: `$CURSOR_KIT` → `~/Projects/estack` or this plugin repo root
-- Long-horizon memory: [ai-memory](https://github.com/akitaonrails/ai-memory) via `/setup-ai-memory`
+- Long-horizon memory: [ai-memory](https://github.com/akitaonrails/ai-memory) by reading `../../setup-ai-memory/SKILL.md`
 - Models: `/setup-pstack` → `~/.cursor/rules/pstack-models.mdc`
 - Issue/domain: `/setup-matt-pocock-skills`
 - CI/PR workflows: plugin `cursor-team-kit`

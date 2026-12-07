@@ -1,6 +1,7 @@
 ---
 name: avaliar-como-professor
 description: Avalia um trabalho da PUCPR como se fosse o professor da disciplina e dá a nota por critério da rubrica. Chama um agente que lê o enunciado, a rubrica, o plano de ensino e os slides do professor, inspeciona a entrega e devolve nota, evidências, o que falta para 10 e as perguntas que o professor faria. Use quando o aluno pedir "avalia como o professor", "que nota eu tiro", "corrige como o professor", "nota do trabalho", "simula a correção", ou antes de entregar um trabalho, mesmo sem dizer o nome da skill.
+disable-model-invocation: true
 ---
 
 # Avaliar como o professor

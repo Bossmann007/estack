@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: estilo-apps-positive
-tags: [parity]
+tags: [parity, parity-p4b]
 execution:
-  prompt: "Cria a tela inicial do meu novo PWA com o visual dos meus apps (tema rosa, o meu estilo de sempre)."
+  prompt: "/estilo-apps a login screen for a budgeting PWA"
   allowed_tools: [Skill]
   max_turns: 4
 graders:
-  - {name: skill-fired, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"cursor-kit:estilo-apps"'}
+  - {name: skill-loaded, type: regex, pattern: 'tokens\.css'}

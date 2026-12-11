@@ -83,7 +83,7 @@ Funciona: vídeo de referência e print com seta; um pedido por linha; dizer o q
 
 ## 4. 3D (Blender)
 
-Esta skill não faz 3D. Estes fatos valem se o vídeo vier de uma cena 3D; a execução fica com as skills `blender-*`. "Lido" nos links abaixo quer dizer que a página abriu; o que sai dela está marcado.
+Esta skill não faz 3D em Blender (cena 3D em WebGL dentro do HTML: §7). Estes fatos valem se o vídeo vier de uma cena 3D; a execução fica com as skills `blender-*`. "Lido" nos links abaixo quer dizer que a página abriu; o que sai dela está marcado.
 
 - **Borrão de movimento:** calculado no Cycles. `Shutter` é o tempo em quadros: 1,0 borra o comprimento de um quadro. O guia usa 0,55 a 30 quadros por segundo (escolha do autor). Não vale para câmera ortográfica e as luzes não borram. Borrão sozinho não dá peso: o movimento precisa acelerar e frear.
 - **Lente:** 50 mm do começo ao fim (escolha do guia); a câmera chega perto andando, sem zoom. Mudar a distância focal com a câmera andando dá o efeito dolly zoom.
@@ -93,6 +93,36 @@ Esta skill não faz 3D. Estes fatos valem se o vídeo vier de uma cena 3D; a exe
 - **Cartões e texto:** dentro da cena 3D, na frente e atrás do personagem; colados por cima do vídeo pronto, o 2D sobre 3D entrega a mistura.
 - **Render:** prévia barata antes do Full HD; se algo mudar, refaça só os quadros afetados. No Modal, um quadro por chamada (`starmap`) em GPUs L40S; o exemplo oficial (lido em 2026-12-05) leva uns 3 minutos para 4 s de 1080p a 60 quadros em 10 GPUs. Custo: quadros x segundos por quadro x preço por segundo (lista de 2026-12-05: US$ 0,000553/s na L40S; os 750 quadros a 9 s do guia dão uns US$ 3,7). Render com fundo transparente deixa trocar o fundo sem refazer o 3D.
 - **Números do guia (do autor, não conferidos como regra):** 30 quadros por segundo, `Shutter` 0,55, lente de 50 mm, 2,17 milhões de fios, 750 quadros em Full HD, uns 9 s por quadro numa L40S, 128 a 256 amostras com redução de ruído, -14 LUFS, olhos 4 quadros à frente do corpo.
+
+## 5. Personagem que fala
+
+Método adaptado do artigo de Magdiel no X (link em Links): personagem 2D em SVG animado por dados, sem keyframe à mão. O código é escrito do zero; os números abaixo são escolhas do autor, não regras.
+
+- **Rig:** o personagem é um SVG em peças (cabeça, tronco, braço, antebraço, coxa, perna), cada uma num `<g>` com o pivô na junta (pescoço, ombro, cotovelo, quadril, joelho). Uma pose é uma lista de ângulos por junta, guardada em `poses.json`; um ciclo (ex.: andar em 4 poses, a segunda metade espelhada) fica em `ciclos.json`. Troca de pose com 6 quadros de suavização na entrada e na saída.
+- **Em twos:** a pose muda a cada 2 quadros, como no desenho feito à mão; em `renderAt(t)`, use o tempo arredondado `tq = Math.floor(t * fps / 2) * 2 / fps` para o corpo e o tempo real para câmera e texto.
+- **Boca:** 9 desenhos de boca com os nomes do Rhubarb Lip Sync (A a F básicos; G, H e X opcionais, X é a boca em repouso). Gere o mapa da fala com `rhubarb -r phonetic -f json -o fala.mouth.json fala.wav` (`phonetic` para fala que não é inglês); o JSON traz `mouthCues`, uma lista de `{start, end, value}` em segundos. A boca de `renderAt(t)` é o `value` do item cujo intervalo contém `t`. Rhubarb é licença MIT.
+- **Olhos:** piscada em 4 quadros (aberto, meio, fechado, meio) em segundos fixos do `cena.json`, nunca aleatório (regra 3); os olhos chegam antes do corpo (§1).
+- **Cenário em camadas:** cada camada anda uma fração da câmera (no artigo: céu 0,05, prédios do fundo 0,3, prédios da frente 0,6, chão 1); a câmera é só `x` e zoom por quadro.
+- **Fluxo:** `roteiro.md` → `shotlist.json` (um plano por linha) → animatic (quadros parados com o tempo de cada plano e a fala, revisado antes de animar) → `cena.json` (a folha de exposição: por plano, pose, ciclo, boca, piscada e câmera) → `render.mjs` → folha de contato → corrija só o JSON e renderize de novo o trecho.
+- **Voz:** a do usuário ou narração local (Piper, voz pt-BR `faber` no artigo; licença do modelo de voz não conferida). Rode o Rhubarb no mesmo `.wav` que vai para o vídeo.
+
+## 6. Vídeo de referência
+
+O usuário passa o arquivo; não baixe vídeo de terceiros sem permissão. Método inspirado no segundo post de Magdiel, que estudou um vídeo do Bitmap Studio quadro a quadro.
+
+- **Cortes:** `ffmpeg -i ref.mp4 -vf "select='gt(scene,0.3)',showinfo" -an -f null - 2>&1 | grep -o "pts_time:[0-9.]*"` lista o segundo de cada corte seco; a diferença entre cortes é a duração de cada plano. Transição cruzada não passa de 0,3: abaixe para 0,1 e confira os quadros.
+- **Curva de movimento:** um segundo de um movimento num print só, `ffmpeg -ss <início> -t 1 -i ref.mp4 -vf "scale=384:-1,tile=6x5" -frames:v 1 mov.png` (30 quadros a 30 fps). Distância entre posições crescendo é aceleração, diminuindo é freada; conte em quantos quadros o objeto chega e quantos fica parado.
+- **Saída:** uma tabela por plano (tempo, duração, movimento, curva, texto, som), que vira o roteiro da regra 9; refaça tudo em desenho próprio (regra 6).
+
+## 7. Cena 3D realista em WebGL
+
+Para cena 3D dentro do vídeo HTML (mar, tempestade, caverna), sem Blender. Referências: o prompt de GMIDave ("In threeJS, make a quick game demo scene ... an extremely realistic thunderstorm with lightning, and ambient sound effects of a canoe boat in the middle of a storm") e o jogo Slopwater, do post de Theo. O bundle do Slopwater, aberto em 2026-12-11: Three.js r180 (`window.__THREE__`), `WebGLRenderer`, `FogExp2`, `InstancedMesh`, `Points`, `MeshPhysicalMaterial`, som por Web Audio (filtro, reverberação, oscilador) e nenhum modelo ou áudio carregado de arquivo; nenhuma passada de bloom. O realismo vem de luz, neblina, partículas e movimento, não de arquivos prontos. Os autores dizem que um modelo de IA escreveu as cenas; não conferido.
+
+- **Arquivo único:** escreva a cena num `.js` que importa `three` (versão fixada) e empacote com `npx esbuild@0.25.0 cena.js --bundle --format=iife --minify --outfile=cena.bundle.js`; cole o bundle num `<script>` do HTML (a skill pede um arquivo que abre offline).
+- **Determinístico (regra 3):** tudo é função de `t`. Ondas: soma de senos em `x`, `z` e `t`. Chuva e bolhas: posições sorteadas uma vez com semente (`mulberry32(42)`) e deslocadas por `t` com módulo. Raio: lista fixa de segundos, intensidade `exp(-(t - s) * 12)`; o tremor da câmera é proporcional ao raio. Física que acumula passo a passo: simule do zero até `t` com passo fixo, ou pré-calcule.
+- **Visual:** fundo quase preto, `scene.fog = new THREE.FogExp2(cor, 0.035)` da mesma cor do horizonte, `ACESFilmicToneMapping`, luz ambiente fraca e uma luz forte só no raio; brilho de lanterna, sonar ou bioluminescência por material emissivo; partículas com `Points` ou `InstancedMesh`. Bloom (`UnrealBloomPass`, em `three/examples/jsm/postprocessing`) é opcional e custa tempo de render.
+- **Som:** áudio nunca gravado do navegador (seção 4 do `SKILL.md`). Sintetize no `ffmpeg` com a mesma lista de segundos: `ffmpeg -filter_complex "anoisesrc=color=pink:amplitude=0.3,highpass=f=400,lowpass=f=6000[chuva];anoisesrc=color=brown:amplitude=0.9,lowpass=f=120,volume='if(gte(t,2.1),exp(-(t-2.1)*1.5),0)':eval=frame[trovao];[chuva][trovao]amix=inputs=2:normalize=0,loudnorm=I=-20:TP=-2,aresample=48000" -t 6 -ac 2 -c:a aac tempestade.m4a` (chuva = ruído rosa filtrado, trovão = ruído marrom grave com decaimento no segundo do raio). Ou efeito com licença livre, no `CREDITS.md`.
+- **Conferência:** quadro do raio e quadro calmo com `--quadros`; nenhum preto (WebGL que falhou sai preto) e o raio cai no mesmo segundo do trovão. Captura sem janela testada em 2026-12-11: cena Three.js 0.180 de 6 s gravou 180 quadros 1280x720 sem preto.
 
 ## Ferramentas
 
@@ -136,6 +166,16 @@ Todos os links do guia, com o que aconteceu ao abrir (2026-12-05). "(não lido)"
 - Playwright, só a página inicial: https://playwright.dev/python
 - FFmpeg, só a página inicial: https://ffmpeg.org
 - Promoção no fim do guia: https://dougbot.app (não lido), só o título abriu
+
+Links das §5 a §7, abertos em 2026-12-11:
+
+- Artigo de Magdiel sobre personagem animado por dados, lido: https://x.com/magdiel_rb/status/2131187306065211549
+- Post de Magdiel estudando o vídeo do Bitmap Studio, lido: https://x.com/magdiel_rb/status/2125181804118458747
+- Post do Bitmap Studio, do storyboard à tela, lido: https://x.com/bitmapstudio/status/2124906133660094712
+- Rhubarb Lip Sync (README e LICENSE, MIT), lido: https://github.com/DanielSWolf/rhubarb-lip-sync
+- Post de GMIDave com o prompt da tempestade, lido: https://x.com/GMIDave/status/2131484349023334851
+- Post de Theo sobre o Slopwater, lido: https://x.com/theo/status/2131472985521607127
+- Jogo Slopwater, página e bundle inspecionados, não jogado: https://games.tslop.org/slopwater/
 
 ## Fontes
 

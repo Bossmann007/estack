@@ -124,6 +124,17 @@ Para cena 3D dentro do vídeo HTML (mar, tempestade, caverna), sem Blender. Refe
 - **Som:** áudio nunca gravado do navegador (seção 4 do `SKILL.md`). Sintetize no `ffmpeg` com a mesma lista de segundos: `ffmpeg -filter_complex "anoisesrc=color=pink:amplitude=0.3,highpass=f=400,lowpass=f=6000[chuva];anoisesrc=color=brown:amplitude=0.9,lowpass=f=120,volume='if(gte(t,2.1),exp(-(t-2.1)*1.5),0)':eval=frame[trovao];[chuva][trovao]amix=inputs=2:normalize=0,loudnorm=I=-20:TP=-2,aresample=48000" -t 6 -ac 2 -c:a aac tempestade.m4a` (chuva = ruído rosa filtrado, trovão = ruído marrom grave com decaimento no segundo do raio). Ou efeito com licença livre, no `CREDITS.md`.
 - **Conferência:** quadro do raio e quadro calmo com `--quadros`; nenhum preto (WebGL que falhou sai preto) e o raio cai no mesmo segundo do trovão. Captura sem janela testada em 2026-12-11: cena Three.js 0.180 de 6 s gravou 180 quadros 1280x720 sem preto.
 
+## 8. Cena 3D estilizada em C++ (atlas cpp-3d-styles)
+
+Para um look 3D de material (argila, tinta na água, papel, Bauhaus) que a §7 não dá. Fonte: o atlas [cpp-3d-styles](https://github.com/petergpt/cpp-3d-styles), 630 estilos, cada um com um filme mudo de 6 s, uma receita e um programa C++ que roda offline. O repositório não declara licença (lido em 2026-12-12): estude a técnica e escreva o C++ do vídeo entregue (regra 6); usar o código dele no vídeo é decisão do usuário, registrada no `CREDITS.md`.
+
+- **Pegar:** `git clone --depth 1 https://github.com/petergpt/cpp-3d-styles.git` numa pasta própria, fora do repositório do vídeo (99 MB; a biblioteca completa de 1,1 GB não é preciso). Rode `python3 -I styles.py <comando>` na raiz do clone.
+- **Escolher:** `find "<duas ou três pistas de material, luz ou tempo>" --limit 3` (`--simple` para um look contido, `--classics` para um estilo conhecido); leve até três ao usuário e recomende um. `show N` dá a receita (forma, superfície, luz, movimento e o quadro de conferência); `related N` acha um vizinho; `sample N x.mp4` copia o filme de 6 s, mas o clone só traz os dos estudos 113 e 503; para os outros, `extract` e `bash run.sh` renderizam o filme (testado em 2026-12-12).
+- **Estudar:** `extract N <pasta>`; leia `README.md`, `run.sh` e `src/*/build.sh` antes de rodar (pedem clang++ com C++20, ffmpeg e ffprobe; nada de rede). `bash run.sh --preview 56` grava um PNG em `src/<n>/scratch/`; `bash run.sh --frames 24 --output teste.mp4` grava 1 s (estudo 603 em 2026-12-12: uns 6 s de CPU no Mac). Anote duas propriedades visíveis para levar (ex.: um material fosco só, luz rasante nas dobras) e troque sujeito, ação e câmera pelos da história.
+- **Provar o trecho difícil:** antes do filme todo, renderize em movimento a aproximação, a ação decisiva e a consequência do plano mais difícil, na resolução final; um quadro parado bonito não prova movimento. Compare quadros iguais com o estudo; nos estudos 1 a 500, `bash run.sh --control` tira a propriedade escolhida e mostra o que ela vale.
+- **Formato:** o script do estudo sai em 16:9 a 24 fps, BT.709, largura múltipla de 32 (`--width 1920` dá 1920x1080). Não há 9:16: use na Entrega ou como plano 16:9; recorte para 9:16 não testado. Escreva `fps: 24` no STYLE e renderize o HTML com `render.mjs --fps 24 --w 1920 --h 1080`; a conferência 4 da seção 6 passa a esperar `24/1`. Junte as partes com `ffmpeg -f concat -safe 0 -i lista.txt -c:v libx264 -crf 18 -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart final.mp4` (testado em 2026-12-12 com um clipe 1920x1080 a 24 fps: sai 24/1, BT.709). Para 30 fps, `-vf "fps=30,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"` repete um quadro a cada quatro, o que treme em movimento lento.
+- **Conferência:** a seção 6 do `SKILL.md` vale para o MP4 final. Linha no `CREDITS.md`: "técnica estudada no atlas cpp-3d-styles (petergpt), sem licença declarada; C++ próprio".
+
 ## Ferramentas
 
 O guia monta tudo com código. Para vídeo em HTML, só Playwright e FFmpeg já estão nesta skill (`render.mjs`); o resto vale para 3D e som.
@@ -176,6 +187,7 @@ Links das §5 a §7, abertos em 2026-12-11:
 - Post de GMIDave com o prompt da tempestade, lido: https://x.com/GMIDave/status/2131484349023334851
 - Post de Theo sobre o Slopwater, lido: https://x.com/theo/status/2131472985521607127
 - Jogo Slopwater, página e bundle inspecionados, não jogado: https://games.tslop.org/slopwater/
+- Atlas cpp-3d-styles (README, AGENTS.md, a skill `code-to-video-cpp` e o estudo 603 renderizado), lido em 2026-12-12: https://github.com/petergpt/cpp-3d-styles
 
 ## Fontes
 

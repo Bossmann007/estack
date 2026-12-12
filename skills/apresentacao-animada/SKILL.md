@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Apresentação animada e motion
 
-Arquivos de apoio nesta pasta: `estilos.md` (bloco STYLE, lista "evitar", 5 estilos prontos, UI viva, loop), `pedido.md` (modelo de pedido por tipo de vídeo, mensagens de correção), `docs/video/direcao-animacao.md` do repo estack (leia quando dirigir cena, câmera, ritmo ou som, animar personagem que fala, estudar um vídeo de referência, montar cena 3D em WebGL ou receber cena 3D; caminho real, pois a pasta é link: `cat "$(dirname "$(dirname "$(realpath <pasta desta skill>)")")/docs/video/direcao-animacao.md"`), `exemplo.html` (página 9:16 mínima com `renderAt` e `TEXTS`), `scripts/`, `terminal.md` (leia quando o vídeo mostra um terminal digitando em sincronia com a fala).
+Arquivos de apoio nesta pasta: `estilos.md` (bloco STYLE, lista "evitar", 5 estilos prontos, UI viva, loop), `pedido.md` (modelo de pedido por tipo de vídeo, mensagens de correção), `docs/video/direcao-animacao.md` do repo estack (leia quando dirigir cena, câmera, ritmo ou som, animar personagem que fala, estudar um vídeo de referência, montar cena 3D em WebGL, cena 3D estilizada em C++ (atlas cpp-3d-styles, §8) ou receber cena 3D; caminho real, pois a pasta é link: `cat "$(dirname "$(dirname "$(realpath <pasta desta skill>)")")/docs/video/direcao-animacao.md"`), `exemplo.html` (página 9:16 mínima com `renderAt` e `TEXTS`), `scripts/`, `terminal.md` (leia quando o vídeo mostra um terminal digitando em sincronia com a fala).
 
 ## Pré-requisitos
 

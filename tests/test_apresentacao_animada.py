@@ -69,6 +69,22 @@ class T(unittest.TestCase):
         out = subprocess.run(["bash", "-c", command.replace("<pasta desta skill>", str(link))], capture_output=True, text=True)
         self.assertEqual(out.stdout.strip(), "marker-ok", out.stderr)
 
+    def test_direcao_covers_talking_character_reference_video_and_webgl_scene(self):
+        line = next(l for l in (SKILL / "SKILL.md").read_text().splitlines() if "docs/video/direcao-animacao.md" in l)
+        for when in ("personagem que fala", "vídeo de referência", "cena 3D em WebGL"):
+            self.assertIn(when, line)
+        direcao = DIRECAO.read_text()
+        for heading in ("## 5. Personagem que fala", "## 6. Vídeo de referência", "## 7. Cena 3D realista em WebGL"):
+            self.assertIn(heading, direcao)
+        for fact in ("rhubarb -r phonetic -f json -o fala.mouth.json fala.wav", "mouthCues", "Em twos",
+                     "select='gt(scene,0.3)',showinfo", "tile=6x5", "--format=iife", "mulberry32",
+                     "FogExp2", "anoisesrc=color=brown", "nunca gravado do navegador"):
+            self.assertIn(fact, direcao)
+        for source in ("github.com/DanielSWolf/rhubarb-lip-sync", "x.com/magdiel_rb/status/2131187306065211549",
+                       "x.com/magdiel_rb/status/2125181804118458747", "x.com/GMIDave/status/2131484349023334851",
+                       "x.com/theo/status/2131472985521607127", "games.tslop.org/slopwater"):
+            self.assertIn(source, direcao)
+
     def test_pedido_has_the_correction_template_once(self):
         pedido = (SKILL / "pedido.md").read_text()
         self.assertEqual(pedido.count("Em [segundo]"), 1)

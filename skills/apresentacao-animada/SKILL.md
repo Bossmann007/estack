@@ -1,12 +1,12 @@
 ---
 name: apresentacao-animada
-description: Motion graphics em HTML para MP4. Entrega - apresentação acadêmica (notas, folhas, roteiro, voz do aluno). Redes - vídeo vertical curto, só legenda, música NCS opcional. Use em "monta a apresentação", "apresentação animada", "motion graphics", "vídeo da entrega", "roteiro do vídeo", "folhas para apresentar", "vídeo para as redes", "vídeo para postar", "motion da extensão", "prompt de vídeo", "storyboard", "vídeo de terminal", ou se um enunciado exigir vídeo/demonstração. NÃO use para vídeo em React (remotion-best-practices), editar mídia existente (ffmpeg-skill) ou 3D (blender-*).
+description: Motion graphics em HTML para MP4. Entrega - apresentação acadêmica (notas, folhas, roteiro, voz do aluno). Redes - vídeo vertical curto, só legenda, música NCS opcional. Use em "monta a apresentação", "apresentação animada", "motion graphics", "vídeo da entrega", "roteiro do vídeo", "folhas para apresentar", "vídeo para as redes", "vídeo para postar", "motion da extensão", "prompt de vídeo", "storyboard", "vídeo de terminal", ou se um enunciado exigir vídeo/demonstração. NÃO use para vídeo em React (remotion-best-practices), editar mídia existente (ffmpeg-skill) ou 3D em Blender (blender-*).
 disable-model-invocation: true
 ---
 
 # Apresentação animada e motion
 
-Arquivos de apoio nesta pasta: `estilos.md` (bloco STYLE, lista "evitar", 5 estilos prontos, UI viva, loop), `pedido.md` (modelo de pedido por tipo de vídeo, mensagens de correção), `docs/video/direcao-animacao.md` do repo estack (leia quando dirigir cena, câmera, ritmo ou som, ou receber cena 3D; caminho real, pois a pasta é link: `cat "$(dirname "$(dirname "$(realpath <pasta desta skill>)")")/docs/video/direcao-animacao.md"`), `exemplo.html` (página 9:16 mínima com `renderAt` e `TEXTS`), `scripts/`, `terminal.md` (leia quando o vídeo mostra um terminal digitando em sincronia com a fala).
+Arquivos de apoio nesta pasta: `estilos.md` (bloco STYLE, lista "evitar", 5 estilos prontos, UI viva, loop), `pedido.md` (modelo de pedido por tipo de vídeo, mensagens de correção), `docs/video/direcao-animacao.md` do repo estack (leia quando dirigir cena, câmera, ritmo ou som, animar personagem que fala, estudar um vídeo de referência, montar cena 3D em WebGL ou receber cena 3D; caminho real, pois a pasta é link: `cat "$(dirname "$(dirname "$(realpath <pasta desta skill>)")")/docs/video/direcao-animacao.md"`), `exemplo.html` (página 9:16 mínima com `renderAt` e `TEXTS`), `scripts/`, `terminal.md` (leia quando o vídeo mostra um terminal digitando em sincronia com a fala).
 
 ## Pré-requisitos
 

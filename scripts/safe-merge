@@ -1,0 +1,97 @@
+#!/bin/bash -p
+case $- in *p*) ;; *) echo "safe-merge: must run under bash -p: execute it directly (./scripts/safe-merge), not via bash" >&2; exit 64 ;; esac
+set -uo pipefail
+export LC_ALL=C
+
+PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+owner=$(printf %s Qm9zc21hbm4wMDc= | /usr/bin/base64 -d)
+renamed_site=$(printf %s c2l0ZS1EcmEtTGlnaWFuYS1NYWZmaW5p | /usr/bin/base64 -d)
+[ -n "$owner" ] && [ -n "$renamed_site" ] || { echo "safe-merge: cannot decode the allowed owner or the refused repos" >&2; exit 69; }
+
+usage() {
+  /bin/cat >&2 <<EOT
+usage: safe-merge <repo-url> <pr-number> <sha40> <verify-at-log> <cr-approval-file> <sr-approval-file>
+Merges one PR with a merge commit, and only when every check below holds. There are no options.
+- <repo-url> is https://github.com/$owner/<repo>[.git], the repo's current name, and not a repo merged only by hand.
+- Each approval file holds one line and nothing else: "CR APPROVE <sha40>" and "SR APPROVE <sha40>".
+- The PR is open and its head, read from <repo-url>, is <sha40>.
+- <verify-at-log> is a log of scripts/verify-at for <repo-url> at <sha40>: the sha is the same in the file name, the
+  sha= line and the head= line, and the file ends with a blank line and rc=0. A log whose tested output did not end
+  with a newline has no blank line: it is refused.
+- No log of <sha40> in the same directory with the same or a later stamp ends any other way. Logs elsewhere are not
+  seen: keep all logs of a repo in one directory. The .sha256 file is not read.
+Then runs: gh pr merge <pr-number> --repo $owner/<repo> --merge --match-head-commit <sha40>, and exits with its code.
+The log is a record, not proof: until verify-at runs as a separate macOS user or VM, code under test can write a valid
+log for any sha. The approval files are not proof either: whoever runs safe-merge writes them.
+Exits 64 for bad arguments or no bash -p, 65 for a refusal, 69 when a name cannot be decoded.
+EOT
+  exit 64
+}
+bad() { echo "safe-merge: $1" >&2; exit 64; }
+refuse() { echo "safe-merge: refused: $1" >&2; exit 65; }
+
+[ $# -eq 6 ] || usage
+url=$1 pr=$2 sha=$3 log=$4 cr=$5 sr=$6
+[[ $url =~ ^https://github\.com/$owner/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || bad "repo url must be https://github.com/$owner/<repo>"
+[[ $pr =~ ^[1-9][0-9]*$ ]] || bad "PR must be a number, got '$pr'"
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || bad "sha must be 40 lowercase hex characters, got '$sha'"
+
+shopt -s nocasematch
+repo=${url##*/}
+[[ $repo != *.git ]] || repo=${repo%.*}
+for name in SiteLili content-engine "$renamed_site"; do
+  [[ $repo != "$name" ]] || refuse "$repo is merged only by hand"
+done
+shopt -u nocasematch
+
+approved() {
+  [ -f "$2" ] && [ "$(/bin/cat < "$2")" = "$1 APPROVE $sha" ] || refuse "$1 approval $2 must be one line: $1 APPROVE $sha"
+}
+approved CR "$cr"
+approved SR "$sr"
+
+[ -f "$log" ] && [ ! -L "$log" ] || refuse "log is not a regular file: $log"
+[[ ${log##*/} =~ ^$sha\.[0-9]{8}T[0-9]{6}Z\.[0-9]+\.log$ ]] || refuse "log file name must be $sha.<UTC stamp>.<pid>.log"
+dir=.
+[[ $log != */* ]] || dir=${log%/*}/
+dir=$(cd -P -- "$dir" && pwd -P) || refuse "cannot open the log dir"
+log=$dir/${log##*/}
+
+header=("sha=$sha" 'date=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "url=https://github\.com/$owner/${repo//./\\.}(\.git)?"
+  'host=[A-Za-z0-9_]+ [A-Za-z0-9_]+' 'timeout=3h' 'env HOME=/.*' 'env PATH=/.*' 'env TMPDIR=/.*' 'env LANG=en_US\.UTF-8'
+  'env GIT_CONFIG_GLOBAL=/dev/null' 'env GIT_TERMINAL_PROMPT=0' '== verify-at: clone' "== verify-at: fetch $sha"
+  '== verify-at: checkout' "head=$sha")
+n=0
+while [ "$n" -lt "${#header[@]}" ]; do
+  want=${header[n]}
+  n=$((n + 1))
+  IFS= read -r line && [[ $line =~ ^$want$ && $line != *[[:cntrl:]]* ]] || refuse "log line $n is not what verify-at writes for $repo at $sha"
+done < "$log"
+
+passed() {
+  [ -f "$1" ] && [ "$(/usr/bin/tail -c 7 "$1" | /usr/bin/od -An -tx1 | /usr/bin/tr -d ' \n')" = 0a0a72633d300a ]
+}
+passed "$log" || refuse "log does not end with a blank line and rc=0"
+
+stamp_of() { local name=${1##*/}; name=${name#"$sha".}; echo "${name%%.*}"; }
+listed=no
+for other in "$dir/$sha".*.log; do
+  [ "$other" != "$log" ] || { listed=yes; continue; }
+  [[ ${other##*/} =~ ^$sha\.[0-9]{8}T[0-9]{6}Z\.[0-9]+\.log$ ]] || [ "$other" = "$dir/$sha.*.log" ] || refuse "unexpected log name $other"
+  [[ $(stamp_of "$other") < $(stamp_of "$log") ]] || passed "$other" || refuse "a newer verify-at log does not end with rc=0: $other"
+done
+[ "$listed" = yes ] || refuse "cannot list the log dir $dir"
+
+cd / || refuse "cannot leave the current directory"
+clean=(/usr/bin/env -i "HOME=$HOME" "PATH=$PATH" LANG=en_US.UTF-8 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GH_HOST=github.com)
+ref=refs/pull/$pr/head
+heads=$("${clean[@]}" git ls-remote -- "$url" "$ref" < /dev/null) || refuse "cannot read the PR head from $url"
+[ "$heads" = "$sha"$'\t'"$ref" ] || refuse "PR head is not $sha: ${heads:-no $ref}"
+view=$("${clean[@]}" gh pr view "$pr" --repo "$owner/$repo" --json url,state --jq '.url + " " + .state' < /dev/null) || refuse "cannot read the PR with gh"
+[ "$view" = "https://github.com/$owner/$repo/pull/$pr OPEN" ] || refuse "the PR must be open in $owner/$repo under its current name, got '$view'"
+
+echo "safe-merge: merging $owner/$repo#$pr at $sha"
+"${clean[@]}" gh pr merge "$pr" --repo "$owner/$repo" --merge --match-head-commit "$sha" < /dev/null
+rc=$?
+echo "safe-merge: gh pr merge rc=$rc"
+exit "$rc"

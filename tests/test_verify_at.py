@@ -12,8 +12,8 @@ BASE = f"https://github.com/{OWNER}/"
 GOOD_URL = BASE + "r.git"
 LEAKS = {"GH_TOKEN": "fake-gh", "GITHUB_TOKEN": "fake-gt", "SSH_AUTH_SOCK": "/nonexistent/agent", "VERIFY_ALLOW_SKIP": "1", "ONE_DOCS": "skip"}
 HIDE_TIMEOUT = '(version 1)(allow default)(deny file-read-metadata (regex #"/timeout$"))'
-HELPERS = ["timeout", "base64", "shasum", "mktemp", "sed", "cut", "env", "uname", "tar", "gzip", "date", "mkdir", "rm", "cat"]
-TOOL = {name: shutil.which(name) for name in ["cat", "cp", "env", "sed", "sort", "tr", "touch"]}
+HELPERS = ["timeout", "base64", "shasum", "mktemp", "sed", "cut", "env", "uname", "tar", "gzip", "date", "mkdir", "rm", "cat", "test"]
+TOOL = {name: shutil.which(name) for name in ["cat", "cp", "env", "mkdir", "sed", "sort", "tr", "touch"]}
 PNPM_MARKER = "pnpm from the verified tarball"
 
 
@@ -294,11 +294,15 @@ class StubRepo(unittest.TestCase):
         marks.mkdir()
         for name in HELPERS:
             shim(self.shims / name, f'{TOOL["touch"]} {marks}/{name}\nexit 0\n')
+        shim(self.repo / "docs-tool/scripts/fetch-tessdata", f'{TOOL["mkdir"]} -p .tessdata\nprintf x > .tessdata/eng.traineddata\n')
+        (self.repo / "docs-tool/tessdata.sha256").write_text(hashlib.sha256(b"x").hexdigest() + "  eng.traineddata\n")
+        shim(self.repo / "one-docs/scripts/fetch-native", f'{TOOL["mkdir"]} -p vendor/src\n')
         sha = self.pnpm_repo("1.2.3+sha512." + hashlib.sha512(self.tarball.read_bytes()).hexdigest())
         r, log = self.verify_at(sha)
         lines = self.assert_log(r, log, sha, 0)
         self.assertEqual(sorted(p.name for p in marks.iterdir()), [])
         self.assertIn("node-script " + PNPM_MARKER, lines)
+        self.assertIn("eng.traineddata: OK", lines)
 
     def test_lying_git_cannot_pass_another_commit_as_the_sha(self):
         old = commit(self.repo, "exit 7\n")

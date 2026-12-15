@@ -10,7 +10,7 @@ ALLOWED_ENV = {"HOME", "PATH", "TMPDIR", "LANG", "GIT_CONFIG_GLOBAL", "GIT_TERMI
 OWNER = base64.b64decode("Qm9zc21hbm4wMDc=").decode()
 BASE = f"https://github.com/{OWNER}/"
 GOOD_URL = BASE + "r.git"
-LEAKS = {"GH_TOKEN": "fake-gh", "GITHUB_TOKEN": "fake-github", "SSH_AUTH_SOCK": "/nonexistent/agent", "VERIFY_ALLOW_SKIP": "1", "ONE_DOCS": "skip"}
+LEAKS = {"GH_TOKEN": "fake-gh", "GITHUB_TOKEN": "fake-gt", "SSH_AUTH_SOCK": "/nonexistent/agent", "VERIFY_ALLOW_SKIP": "1", "ONE_DOCS": "skip"}
 HIDE_TIMEOUT = '(version 1)(allow default)(deny file-read-metadata (regex #"/timeout$"))'
 
 

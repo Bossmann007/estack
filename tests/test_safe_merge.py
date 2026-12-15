@@ -290,6 +290,23 @@ class Log(Gate):
         self.log.write_text("\nrc=0\n")
         self.refuses("log line 1 ")
 
+    def test_header_lines_match_whole(self):
+        lines = log_text().splitlines()
+        open_ended = {4, 6, 7, 8}
+        for n in range(1, HEADER_LINES + 1):
+            for changed in ["x" + lines[n - 1]] + ([] if n in open_ended else [lines[n - 1] + "x"]):
+                with self.subTest(changed):
+                    self.log.write_text("\n".join([*lines[:n - 1], changed, *lines[n:]]) + "\n\nrc=0\n")
+                    self.refuses(f"log line {n} ")
+
+    def test_fetch_line_names_another_sha(self):
+        self.edit(f"fetch {SHA}", f"fetch {OTHER}")
+        self.refuses("log line 13 ")
+
+    def test_empty_log(self):
+        self.log.write_bytes(b"")
+        self.refuses("log line 1 ")
+
     def test_header_pasted_after_a_wrong_header(self):
         self.log.write_text(log_text(sha=OTHER) + log_text())
         self.refuses("log line 1 ")

@@ -98,11 +98,11 @@ if [ -f "$repo/docs-tool/pyproject.toml" ]; then
 fi
 if [ -x "$repo/docs-tool/scripts/fetch-tessdata" ]; then
   step "docs-tool fetch-tessdata" "$repo/docs-tool" scripts/fetch-tessdata
-  step "docs-tool tessdata sha256" "$repo/docs-tool/.tessdata" shasum -a 256 -c ../tessdata.sha256
+  step "docs-tool tessdata sha256" "$repo/docs-tool/.tessdata" /usr/bin/shasum -a 256 -c ../tessdata.sha256
 fi
 if [ -x "$repo/one-docs/scripts/fetch-native" ]; then
   step "one-docs fetch-native" "$repo/one-docs" scripts/fetch-native
-  step "one-docs vendor/src" "$repo/one-docs" test -d vendor/src
+  [ -d "$repo/one-docs/vendor/src" ] || fail 1 "one-docs vendor/src failed (rc=1)"
 fi
 if [ -f "$repo/one-docs/Cargo.lock" ]; then
   step "one-docs cargo fetch" "$repo/one-docs" cargo fetch --locked

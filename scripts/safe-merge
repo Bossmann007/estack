@@ -66,7 +66,7 @@ while [ "$n" -lt "${#header[@]}" ]; do
   want=${header[n]}
   n=$((n + 1))
   IFS= read -r line && [[ $line =~ ^$want$ && $line != *[[:cntrl:]]* ]] || refuse "log line $n is not what verify-at writes for $repo at $sha"
-done < "$log"
+done < "$log" || refuse "cannot read the log"
 
 passed() {
   [ "$({ /usr/bin/tail -c 7 < "$1"; } 2>/dev/null | /usr/bin/od -An -tx1 | /usr/bin/tr -d ' \n')" = 0a0a72633d300a ]

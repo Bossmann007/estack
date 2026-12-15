@@ -49,7 +49,7 @@ class Gate(unittest.TestCase):
         refs = f"{SHA}\trefs/pull/7/head" if refs is None else refs
         view = f"{va.BASE}r/pull/7 OPEN" if view is None else view
         names = f'{va.TOOL["env"]} | {va.TOOL["sed"]} "s/=.*//" | {va.TOOL["sort"]} | {va.TOOL["tr"]} "\\n" " "'
-        record = f'printf "%s" "${{0##*/}}" >> {self.calls}; printf " <%s>" "$@" >> {self.calls}; echo " in $PWD host=$GH_HOST env $({names})" >> {self.calls}\n'
+        record = f'printf "%s" "${{0##*/}}" >> {self.calls}; printf " <%s>" "$@" >> {self.calls}; echo " in $PWD host=$GH_HOST config=$GIT_CONFIG_GLOBAL prompt=$GIT_TERMINAL_PROMPT env $({names})" >> {self.calls}\n'
         (self.d / "refs").write_text(refs + "\n")
         (self.d / "view").write_text(view + "\n")
         va.shim(self.bin / "git", f'{record}{va.TOOL["cat"]} {self.d}/refs\nexit {git_rc}\n')
@@ -85,11 +85,12 @@ class Accepted(Gate):
     def test_runs_exactly_one_pinned_merge_command(self):
         self.env.update(va.LEAKS, GH_HOST="evil.example", GH_REPO="someone/else", GIT_DIR="/nonexistent")
         self.accepts()
+        pinned = " in / host=github.com config=/dev/null prompt=0"
         calls = [c.split(" env ") for c in self.recorded()]
         self.assertEqual([c[0] for c in calls], [
-            f"git <ls-remote> <--> <{va.BASE}r.git> <refs/pull/7/head> in / host=github.com",
-            f'gh <pr> <view> <7> <--repo> <{va.OWNER}/r> <--json> <url,state> <--jq> <.url + " " + .state> in / host=github.com',
-            f"gh <pr> <merge> <7> <--repo> <{va.OWNER}/r> <--merge> <--match-head-commit> <{SHA}> in / host=github.com"])
+            f"git <ls-remote> <--> <{va.BASE}r.git> <refs/pull/7/head>{pinned}",
+            f'gh <pr> <view> <7> <--repo> <{va.OWNER}/r> <--json> <url,state> <--jq> <.url + " " + .state>{pinned}',
+            f"gh <pr> <merge> <7> <--repo> <{va.OWNER}/r> <--merge> <--match-head-commit> <{SHA}>{pinned}"])
         for _, names in calls:
             self.assertLessEqual(set(names.split()), va.ALLOWED_ENV - {"TMPDIR"} | {"GH_HOST"})
 
@@ -262,7 +263,8 @@ class Log(Gate):
 
     def test_file_name(self):
         for name in [f"{OTHER}.{STAMP}.1.log", f"{SHA}.log", f"{SHA}.{STAMP}.log", f"{SHA}.{STAMP}.x.log", f"{SHA}.{STAMP}.1.log.sha256",
-                     f"{SHA}.{STAMP}.1.txt", f"x{SHA}.{STAMP}.1.log", f"{SHA}x{STAMP}.1.log", f"{SHA}.2026.1.log"]:
+                     f"{SHA}.{STAMP}.1.txt", f"x{SHA}.{STAMP}.1.log", f"{SHA}x{STAMP}.1.log", f"{SHA}.2026.1.log",
+                     f"{SHA.upper()}.{STAMP}.1.log"]:
             with self.subTest(name):
                 self.log = self.logs / name
                 self.log.write_text(log_text())
@@ -294,7 +296,7 @@ class Log(Gate):
         lines = log_text().splitlines()
         open_ended = {4, 6, 7, 8}
         for n in range(1, HEADER_LINES + 1):
-            for changed in ["x" + lines[n - 1]] + ([] if n in open_ended else [lines[n - 1] + "x"]):
+            for changed in ["x" + lines[n - 1], lines[n - 1].swapcase()] + ([] if n in open_ended else [lines[n - 1] + "x"]):
                 with self.subTest(changed):
                     self.log.write_text("\n".join([*lines[:n - 1], changed, *lines[n:]]) + "\n\nrc=0\n")
                     self.refuses(f"log line {n} ")
@@ -306,6 +308,11 @@ class Log(Gate):
     def test_empty_log(self):
         self.log.write_bytes(b"")
         self.refuses("log line 1 ")
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads any file")
+    def test_unreadable_log(self):
+        self.log.chmod(0)
+        self.refuses("cannot read the log")
 
     def test_header_pasted_after_a_wrong_header(self):
         self.log.write_text(log_text(sha=OTHER) + log_text())

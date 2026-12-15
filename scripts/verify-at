@@ -4,8 +4,10 @@ set -uo pipefail
 usage() {
   cat >&2 <<'EOF'
 usage: verify-at <repo-url> <sha40> <log-dir>
+<repo-url> must be https://github.com/Bossmann007/<repo>[.git].
 Clones <repo-url> at <sha40> into a new temp dir, prepares it and runs its scripts/verify under env -i
-(HOME, a fixed PATH, TMPDIR, LANG), with a 3h timeout (VERIFY_AT_TIMEOUT may only shorten it, for tests).
+(HOME, a fixed PATH, TMPDIR, LANG, GIT_CONFIG_GLOBAL=/dev/null, GIT_TERMINAL_PROMPT=0), stdin from /dev/null,
+with a 3h timeout (VERIFY_AT_TIMEOUT may only shorten it, for tests).
 Writes <log-dir>/<sha40>.<UTC stamp>.<pid>.log: first lines sha= and date=, last line rc=N; then <log>.sha256.
 Exits with rc=N. Refusals: 64 bad arguments, 69 no timeout, 73 log dir or temp dir unusable (no rc line).
 The .sha256 catches accidental changes, not forgery: a consumer runs shasum -c on it and reads only the last line.
@@ -15,13 +17,14 @@ EOF
 [ $# -eq 3 ] || usage
 url=$1 sha=$2 logdir=$3
 [ -n "$url" ] && [ -n "$logdir" ] || usage
+[[ $url =~ ^https://github\.com/Bossmann007/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "verify-at: repo url must be https://github.com/Bossmann007/<repo>" >&2; exit 64; }
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "verify-at: sha must be 40 lowercase hex characters, got '$sha'" >&2; exit 64; }
 limit=${VERIFY_AT_TIMEOUT:-3h}
 [[ $limit =~ ^[1-9][0-9]?s$ ]] || [ "$limit" = 3h ] || { echo "verify-at: VERIFY_AT_TIMEOUT must be 1s..99s" >&2; exit 64; }
 
 PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 tmp=${TMPDIR:-/tmp}
-clean=(env -i "HOME=$HOME" "PATH=$PATH" "TMPDIR=$tmp" "LANG=en_US.UTF-8")
+clean=(env -i "HOME=$HOME" "PATH=$PATH" "TMPDIR=$tmp" "LANG=en_US.UTF-8" GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0)
 command -v timeout >/dev/null || { echo "verify-at: timeout not found on $PATH" >&2; exit 69; }
 
 mkdir -p "$logdir" 2>/dev/null && logdir=$(cd "$logdir" && pwd) || { echo "verify-at: cannot use log dir $logdir" >&2; exit 73; }
@@ -62,7 +65,7 @@ step() {
 echo "verify-at: writing $log"
 
 step "clone" "$work" git init -q "$repo"
-step "fetch $sha" "$repo" git fetch -q --depth 1 "$url" "$sha"
+step "fetch $sha" "$repo" git fetch -q --depth 1 -- "$url" "$sha"
 step "checkout" "$repo" git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
 head=$(git -C "$repo" rev-parse HEAD)
 echo "head=$head" >> "$log"
@@ -70,8 +73,19 @@ echo "head=$head" >> "$log"
 [ -f "$repo/scripts/verify" ] && [ -x "$repo/scripts/verify" ] || fail 66 "scripts/verify missing or not executable"
 
 if [ -f "$repo/package.json" ] && [ -f "$repo/pnpm-lock.yaml" ]; then
-  pm=$(sed -n 's/.*"packageManager": *"pnpm@\([^"+]*\).*/\1/p' "$repo/package.json")
-  [ -n "$pm" ] || fail 66 "package.json has no pnpm packageManager pin"
+  spec=$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' "$repo/package.json")
+  pm=${spec%%+*}
+  [[ $pm =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 66 "package.json packageManager pnpm version must be N.N.N, got '$spec'"
+  if [ "$spec" != "$pm" ]; then
+    pin=${spec#*+}
+    [[ $pin =~ ^sha(224|256|384|512)\.[0-9a-f]+$ ]] || fail 66 "package.json packageManager hash must be sha<bits>.<hex>, got '$pin'"
+    step "pnpm@$pm download" "$work" curl -fsSL --proto '=https' -o pnpm.tgz "https://registry.npmjs.org/pnpm/-/pnpm-$pm.tgz"
+    have=$(shasum -a "${pin:3:3}" "$work/pnpm.tgz" | cut -d' ' -f1)
+    echo "pnpm tarball ${pin%%.*}=$have" >> "$log"
+    [ "$have" = "${pin#*.}" ] || fail 66 "pnpm@$pm tarball hash does not match the packageManager pin"
+  else
+    echo "pnpm@$pm: packageManager has no hash pin" >> "$log"
+  fi
   step "pnpm@$pm install" "$repo" npx -y "pnpm@$pm" install --frozen-lockfile --ignore-scripts
 fi
 if [ -f "$repo/docs-tool/pyproject.toml" ]; then

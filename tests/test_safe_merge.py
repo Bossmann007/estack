@@ -10,11 +10,14 @@ SHA = "a1" * 20
 OTHER = "b2" * 20
 STAMP = "20261215T100000Z"
 OLDER, NEWER = "20261215T095959Z", "20261215T100001Z"
-HAND_MERGED_IDS = ["1350938779", "1393757925"]
+REPO = "estack"
+ALLOWED_IDS = {"estack": "1350840693", "One": "1477638909", "bots": "1444672835"}
 HEADER_LINES = 15
+TOOL_PATHS = {"git": "/usr/bin/git /opt/homebrew/bin/git /usr/local/bin/git",
+              "gh": "/opt/homebrew/bin/gh /usr/local/bin/gh /usr/bin/gh"}
 
 
-def log_text(sha=SHA, url=va.BASE + "r.git", tail="\nrc=0\n"):
+def log_text(sha=SHA, url=va.BASE + REPO + ".git", tail="\nrc=0\n"):
     return (f"sha={sha}\ndate=2026-12-15T10:00:00Z\nurl={url}\nhost=Darwin arm64\ntimeout=3h\n"
             "env HOME=/h\nenv PATH=/h/.cargo/bin:/usr/bin\nenv TMPDIR=/t\nenv LANG=en_US.UTF-8\n"
             "env GIT_CONFIG_GLOBAL=/dev/null\nenv GIT_TERMINAL_PROMPT=0\n"
@@ -30,14 +33,23 @@ class Gate(unittest.TestCase):
         self.logs = self.d / "logs"
         self.logs.mkdir()
         self.calls = self.d / "calls"
-        self.bin = self.d / "home/.cargo/bin"
-        self.script = SCRIPT
-        self.url, self.pr, self.sha = va.BASE + "r.git", "7", SHA
+        self.bin = self.d / "tools"
+        self.script = self.d / "safe-merge"
+        text = SCRIPT.read_text()
+        for name, paths in TOOL_PATHS.items():
+            self.assertEqual(text.count(f"{name}_paths=({paths})\n"), 1)
+            text = text.replace(f"{name}_paths=({paths})\n", f"{name}_paths=({self.bin}/{name})\n")
+        self.script.write_text(text)
+        self.script.chmod(0o755)
+        for folder in ["home/.cargo/bin", "home/.local/bin", "path"]:
+            for name in TOOL_PATHS:
+                va.shim(self.d / folder / name, f'echo "decoy {folder}/{name}" >> {self.calls}\n')
+        self.url, self.pr, self.sha = va.BASE + REPO + ".git", "7", SHA
         self.log = self.write_log()
         self.cr, self.sr = self.d / "cr.txt", self.d / "sr.txt"
         self.cr.write_text(f"CR APPROVE {SHA}\n")
         self.sr.write_text(f"SR APPROVE {SHA}\n")
-        self.env = {**os.environ, "HOME": str(self.d / "home")}
+        self.env = {**os.environ, "HOME": str(self.d / "home"), "PATH": f"{self.d}/path:{os.environ['PATH']}"}
         self.stub()
 
     def write_log(self, sha=SHA, stamp=STAMP, pid=1, **kw):
@@ -45,11 +57,11 @@ class Gate(unittest.TestCase):
         path.write_text(log_text(**kw))
         return path
 
-    def stub(self, refs=None, view=None, merge_rc=0, git_rc=0, view_rc=0, repo_id="42", id_rc=0):
+    def stub(self, refs=None, view=None, merge_rc=0, git_rc=0, view_rc=0, repo_id=ALLOWED_IDS[REPO], id_rc=0):
         refs = f"{SHA}\trefs/pull/7/head" if refs is None else refs
-        view = f"{va.BASE}r/pull/7 OPEN" if view is None else view
+        view = f"{va.BASE}{REPO}/pull/7 OPEN" if view is None else view
         names = f'{va.TOOL["env"]} | {va.TOOL["sed"]} "s/=.*//" | {va.TOOL["sort"]} | {va.TOOL["tr"]} "\\n" " "'
-        record = f'printf "%s" "${{0##*/}}" >> {self.calls}; printf " <%s>" "$@" >> {self.calls}; echo " in $PWD host=$GH_HOST config=$GIT_CONFIG_GLOBAL prompt=$GIT_TERMINAL_PROMPT env $({names})" >> {self.calls}\n'
+        record = f'printf "%s" "${{0##*/}}" >> {self.calls}; printf " <%s>" "$@" >> {self.calls}; echo " in $PWD host=$GH_HOST config=$GIT_CONFIG_GLOBAL nosystem=$GIT_CONFIG_NOSYSTEM prompt=$GIT_TERMINAL_PROMPT path=$PATH env $({names})" >> {self.calls}\n'
         (self.d / "refs").write_text(refs + "\n")
         (self.d / "view").write_text(view + "\n")
         va.shim(self.bin / "git", f'{record}{va.TOOL["cat"]} {self.d}/refs\nexit {git_rc}\n')
@@ -85,18 +97,18 @@ class Accepted(Gate):
     def test_runs_exactly_one_pinned_merge_command(self):
         self.env.update(va.LEAKS, GH_HOST="evil.example", GH_REPO="someone/else", GIT_DIR="/nonexistent")
         self.accepts()
-        pinned = " in / host=github.com config=/dev/null prompt=0"
+        pinned = " in / host=github.com config=/dev/null nosystem=1 prompt=0 path=/usr/bin:/bin:/usr/sbin:/sbin"
         calls = [c.split(" env ") for c in self.recorded()]
         self.assertEqual([c[0] for c in calls], [
-            f"gh <api> <repos/{va.OWNER}/r> <--jq> <.id>{pinned}",
-            f"git <ls-remote> <--> <{va.BASE}r.git> <refs/pull/7/head>{pinned}",
-            f'gh <pr> <view> <7> <--repo> <{va.OWNER}/r> <--json> <url,state> <--jq> <.url + " " + .state>{pinned}',
-            f"gh <pr> <merge> <7> <--repo> <{va.OWNER}/r> <--merge> <--match-head-commit> <{SHA}>{pinned}"])
+            f"gh <api> <repos/{va.OWNER}/{REPO}> <--jq> <.id>{pinned}",
+            f"git <-c> <credential.helper=!{self.bin}/gh auth git-credential> <ls-remote> <--> <{va.BASE}{REPO}.git> <refs/pull/7/head>{pinned}",
+            f'gh <pr> <view> <7> <--repo> <{va.OWNER}/{REPO}> <--json> <url,state> <--jq> <.url + " " + .state>{pinned}',
+            f"gh <pr> <merge> <7> <--repo> <{va.OWNER}/{REPO}> <--merge> <--match-head-commit> <{SHA}>{pinned}"])
         for _, names in calls:
-            self.assertLessEqual(set(names.split()), va.ALLOWED_ENV - {"TMPDIR"} | {"GH_HOST"})
+            self.assertLessEqual(set(names.split()), va.ALLOWED_ENV - {"TMPDIR"} | {"GH_HOST", "GIT_CONFIG_NOSYSTEM"})
 
     def test_relative_paths_and_url_without_git_suffix(self):
-        self.url = va.BASE + "r"
+        self.url = va.BASE + REPO
         r = self.gate(args=[self.url, "7", SHA, f"logs/{self.log.name}", "cr.txt", "sr.txt"], cwd=self.d)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len(self.merges()), 1)
@@ -114,10 +126,10 @@ class Accepted(Gate):
         self.assertEqual(self.gate().returncode, 4)
 
     def test_log_written_by_the_real_verify_at(self):
-        repo = self.d / "r"
+        repo = self.d / "repo"
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         sha = va.commit(repo, "echo ok\nexit 0\n")
-        va.shim(self.bin / "git", f'args=(); for a in "$@"; do [ "$a" = {self.url} ] && a=file://{repo}; args+=("$a"); done\n'
+        va.shim(self.d / "home/.cargo/bin/git", f'args=(); for a in "$@"; do [ "$a" = {self.url} ] && a=file://{repo}; args+=("$a"); done\n'
                                   f'exec {va.shutil.which("git")} "${{args[@]}}"\n')
         v = va.run(self.url, sha, str(self.logs), env={**self.env, "TMPDIR": str(self.d)})
         self.assertEqual(v.returncode, 0, v.stderr)
@@ -150,16 +162,16 @@ class Arguments(Gate):
                     f"git@github.com:{va.OWNER}/r.git", f"https://u:p@github.com/{va.OWNER}/r.git",
                     f"https://github.com.evil.example/{va.OWNER}/r.git", f"https://github.com/{va.OWNER}@evil.example/r.git",
                     f"https://github.com/{va.OWNER}x/r.git", f"https://githubxcom/{va.OWNER}/r.git",
-                    va.BASE, va.BASE + "r/pull/7", va.BASE + "r?x=1", va.BASE + "r.git\n", "x " + va.BASE + "r.git"]:
+                    va.BASE, va.BASE + "r/pull/7", va.BASE + "r?x=1", va.BASE + REPO + ".git\n", "x " + va.BASE + REPO + ".git"]:
             with self.subTest(url):
                 self.url = url
                 self.refuses("repo url must be", rc=64)
 
-    def test_refused_repos_in_any_spelling(self):
-        for name in ["SiteLili", "SiteLili.git", "sitelili", "SITELILI.GIT", "content-engine", "Content-Engine.git"]:
+    def test_repo_outside_the_allowlist(self):
+        for name in ["other", "other.git", "Estack", "ESTACK.git", "one", "Bots", "estack2", "xestack", "estack.git.git", "estack.", "es-tack"]:
             with self.subTest(name):
                 self.url = va.BASE + name
-                self.refuses("is merged only by hand", rc=65)
+                self.refuses("is not in the allowlist", rc=66)
                 self.assertEqual(self.recorded(), [])
 
     def test_pr_is_only_a_number(self):
@@ -175,33 +187,45 @@ class Arguments(Gate):
                 self.refuses("sha must be 40", rc=64)
 
     def test_without_bash_p(self):
-        r = subprocess.run(["bash", str(SCRIPT), *self.args()], capture_output=True, text=True, env=self.env)
+        r = subprocess.run(["bash", str(self.script), *self.args()], capture_output=True, text=True, env=self.env)
         self.assertEqual(r.returncode, 64, r.stderr)
         self.assertIn("bash -p", r.stderr)
         self.assertEqual(self.recorded(), [])
 
     def test_undecodable_owner_exits_69(self):
-        self.script = self.d / "safe-merge"
-        self.script.write_text(SCRIPT.read_text().replace("/usr/bin/base64", "/usr/bin/false"))
-        self.script.chmod(0o755)
+        self.script.write_text(self.script.read_text().replace("/usr/bin/base64", "/usr/bin/false"))
         self.refuses("cannot decode", rc=69)
+
+    def test_missing_git_or_gh_exits_69_and_never_falls_back_to_path(self):
+        for name in TOOL_PATHS:
+            with self.subTest(name):
+                (self.bin / name).unlink()
+                self.refuses("git or gh not found", rc=69)
+                self.assertEqual(self.recorded(), [])
+                self.stub()
 
     def test_usage_says_the_log_is_not_proof(self):
         self.assertIn("a record, not proof", self.gate(args=[]).stderr)
 
 
 class PullRequest(Gate):
-    def test_refused_repo_ids_under_any_name(self):
-        for repo_id in HAND_MERGED_IDS:
-            with self.subTest(repo_id):
-                self.stub(repo_id=repo_id)
-                self.refuses("is merged only by hand (repo id")
+    def test_allowed_repo_name_needs_its_own_id(self):
+        for name, repo_id in ALLOWED_IDS.items():
+            self.url = f"{va.BASE}{name}.git"
+            self.log.write_text(log_text(url=self.url))
+            for other in ["42", "", "null", f"{repo_id}0", f"{repo_id}\n42", *(i for n, i in ALLOWED_IDS.items() if n != name)]:
+                with self.subTest(name=name, other=other):
+                    self.stub(repo_id=other)
+                    self.refuses("the allowlist has", rc=66)
+            with self.subTest(name=name):
+                self.calls.unlink()
+                self.stub(repo_id=repo_id, view=f"{va.BASE}{name}/pull/7 OPEN")
+                self.accepts()
+                self.calls.unlink()
 
-    def test_repo_id_that_cannot_be_read(self):
-        for kw in [{"id_rc": 1}, {"repo_id": ""}, {"repo_id": "null"}, {"repo_id": "42\n43"}]:
-            with self.subTest(kw):
-                self.stub(**kw)
-                self.refuses("cannot read the repo id")
+    def test_repo_id_call_fails(self):
+        self.stub(id_rc=1)
+        self.refuses("cannot read the repo id")
 
     def test_head_is_another_sha(self):
         self.stub(refs=f"{OTHER}\trefs/pull/7/head")
@@ -219,8 +243,8 @@ class PullRequest(Gate):
         self.refuses("cannot read the PR head")
 
     def test_pr_not_open_or_in_another_repo(self):
-        for view in ["", f"{va.BASE}r/pull/7 MERGED", f"{va.BASE}r/pull/7 CLOSED", f"{va.BASE}renamed/pull/7 OPEN",
-                     f"{va.BASE}r/pull/70 OPEN", "https://github.com/someone-else/r/pull/7 OPEN"]:
+        for view in ["", f"{va.BASE}{REPO}/pull/7 MERGED", f"{va.BASE}{REPO}/pull/7 CLOSED", f"{va.BASE}renamed/pull/7 OPEN",
+                     f"{va.BASE}{REPO}/pull/70 OPEN", "https://github.com/someone-else/r/pull/7 OPEN"]:
             with self.subTest(view):
                 self.stub(view=view)
                 self.refuses("must be open in")
@@ -230,6 +254,15 @@ class PullRequest(Gate):
         self.refuses("cannot read the PR with gh")
 
 
+class Documented(unittest.TestCase):
+    def test_readme_and_decisions_say_allowlist_and_record_not_proof(self):
+        for path in ["README.md", "docs/DECISIONS.md", "scripts/safe-merge"]:
+            with self.subTest(path):
+                text = " ".join((va.ROOT / path).read_text().split())
+                self.assertIn("a record, not proof", text)
+                self.assertIn("allowlist", text.lower())
+
+
 class Approvals(Gate):
     def test_missing_or_not_exactly_the_verdict_line(self):
         for role, path in [("CR", self.cr), ("SR", self.sr)]:
@@ -237,13 +270,20 @@ class Approvals(Gate):
             other_role = {"CR": "SR", "SR": "CR"}[role]
             for text in [None, "", SHA, f"{role} APPROVE {OTHER}", f"{role} APPROVE {SHA[:12]}", f"{role} APPROVE", good + "0",
                          f"{role} REQUEST CHANGES {SHA}", f"not {good}", f"{other_role} APPROVE {SHA}", good.lower(),
-                         f"{good}\n{role} REQUEST CHANGES {SHA}", f"{role} APPROVE {OTHER}\n{good}", "\n" + good, good + "\r"]:
+                         f"{good}\n{role} REQUEST CHANGES {SHA}", f"{role} APPROVE {OTHER}\n{good}", "\n" + good, good + "\r",
+                         good + "\n", good + "\n\n", good + "\n ", good + " ", good.replace(" ", " \0", 1)]:
                 with self.subTest(role=role, text=text):
                     path.unlink(missing_ok=True)
                     if text is not None:
                         path.write_text(text + "\n")
                     self.refuses(f"{role} approval")
             path.write_text(good + "\n")
+
+    def test_missing_newline_or_stdin(self):
+        self.cr.write_text(f"CR APPROVE {SHA}")
+        self.refuses("CR approval")
+        self.cr = "-"
+        self.refuses("CR approval")
 
     def test_one_file_cannot_serve_both_roles(self):
         self.sr = self.cr
@@ -321,6 +361,17 @@ class Log(Gate):
     def test_unreadable_log(self):
         self.log.chmod(0)
         self.refuses("cannot read the log")
+
+    def test_nul_byte_in_any_header_line(self):
+        lines = log_text().splitlines()
+        for n in range(1, HEADER_LINES + 1):
+            with self.subTest(n):
+                self.log.write_text("\n".join([*lines[:n - 1], lines[n - 1][:2] + "\0" + lines[n - 1][2:], *lines[n:]]) + "\n\nrc=0\n")
+                self.refuses("log header has a NUL byte")
+
+    def test_nul_byte_in_the_tested_output_is_allowed(self):
+        self.log.write_text(log_text(tail="\0\n\nrc=0\n"))
+        self.accepts()
 
     def test_header_pasted_after_a_wrong_header(self):
         self.log.write_text(log_text(sha=OTHER) + log_text())

@@ -81,6 +81,12 @@ Branch de trabalho pessoal (Enzo). `enzo`. Default do repo continua `master` at�
 python -m unittest discover -s ~/Projects/estack/tests
 ```
 
+## safe-merge
+
+`scripts/safe-merge` mergeia um PR só no sha que CR e SR aprovaram e que passou no `scripts/verify-at`. Só aceita os repos da allowlist (`estack`, `One`, `bots`), por nome e por id numérico. Rode sem argumentos para ver o uso.
+
+O log do verify-at é um registro, não prova (a record, not proof): até o verify-at rodar como outro usuário do macOS ou numa VM, o código testado pode gravar um log válido para qualquer sha. Decisão em [docs/DECISIONS.md](docs/DECISIONS.md).
+
 ## Licença
 
 MIT. Ver [LICENSE](LICENSE).

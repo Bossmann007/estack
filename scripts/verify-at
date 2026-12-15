@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+usage() { echo "usage: verify-at <repo-url> <sha40> <log-dir>" >&2; exit 64; }
+[ $# -eq 3 ] || usage
+url=$1 sha=$2 logdir=$3
+[ -n "$url" ] && [ -n "$logdir" ] || usage
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "verify-at: sha must be 40 lowercase hex characters, got '$sha'" >&2; exit 64; }
+command -v timeout >/dev/null || { echo "verify-at: timeout not found on PATH" >&2; exit 69; }
+
+mkdir -p "$logdir" || exit 73
+logdir=$(cd "$logdir" && pwd) || exit 73
+name="$sha.$(date -u +%Y%m%dT%H%M%SZ).$$.log"
+log="$logdir/$name"
+( set -o noclobber; : > "$log" ) || { echo "verify-at: cannot create $log" >&2; exit 73; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/verify-at.XXXXXX") || exit 73
+trap 'rm -rf "$work"' EXIT
+repo="$work/repo"
+
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+unset ONE_DOCS
+
+finish() {
+  local rc=$1
+  printf '\nrc=%d\n' "$rc" >> "$log"
+  (cd "$logdir" && shasum -a 256 "$name" > "$name.sha256")
+  echo "verify-at: $log rc=$rc"
+  exit "$rc"
+}
+
+step() {
+  local label=$1; shift
+  echo "== verify-at: $label" >> "$log"
+  "$@" >> "$log" 2>&1
+  local rc=$?
+  [ "$rc" -eq 0 ] || { echo "== verify-at: $label failed (rc=$rc)" >> "$log"; finish "$rc"; }
+}
+
+in_dir() { local d=$1; shift; (cd "$d" && "$@"); }
+
+require() { [ -e "$1" ] || { echo "missing $1"; return 1; }; }
+
+{
+  echo "sha=$sha"
+  echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "url=$url"
+  echo "host=$(uname -sm)"
+} >> "$log"
+echo "verify-at: writing $log"
+
+step "clone" git init -q "$repo"
+step "fetch $sha" git -C "$repo" fetch -q --depth 1 "$url" "$sha"
+step "checkout" git -C "$repo" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+head=$(git -C "$repo" rev-parse HEAD)
+echo "head=$head" >> "$log"
+[ "$head" = "$sha" ] || { echo "== verify-at: HEAD is $head, expected $sha" >> "$log"; finish 65; }
+[ -x "$repo/scripts/verify" ] || { echo "== verify-at: scripts/verify missing or not executable" >> "$log"; finish 66; }
+
+if [ -f "$repo/package.json" ] && [ -f "$repo/pnpm-lock.yaml" ]; then
+  pm=$(sed -n 's/.*"packageManager": *"pnpm@\([^"+]*\).*/\1/p' "$repo/package.json")
+  [ -n "$pm" ] || { echo "== verify-at: package.json has no pnpm packageManager pin" >> "$log"; finish 66; }
+  step "pnpm@$pm install" in_dir "$repo" npx -y "pnpm@$pm" install --frozen-lockfile --ignore-scripts
+fi
+if [ -f "$repo/docs-tool/pyproject.toml" ]; then
+  step "docs-tool uv sync" in_dir "$repo/docs-tool" uv sync --frozen
+fi
+if [ -x "$repo/docs-tool/scripts/fetch-tessdata" ]; then
+  step "docs-tool fetch-tessdata" "$repo/docs-tool/scripts/fetch-tessdata"
+  step "docs-tool tessdata sha256" in_dir "$repo/docs-tool/.tessdata" shasum -a 256 -c ../tessdata.sha256
+fi
+if [ -x "$repo/one-docs/scripts/fetch-native" ]; then
+  step "one-docs fetch-native" "$repo/one-docs/scripts/fetch-native"
+  step "one-docs vendor/src" require "$repo/one-docs/vendor/src"
+fi
+if [ -f "$repo/one-docs/Cargo.lock" ]; then
+  step "one-docs cargo fetch" in_dir "$repo/one-docs" cargo fetch --locked
+fi
+
+echo "== verify-at: scripts/verify" >> "$log"
+in_dir "$repo" timeout -k 60 3h scripts/verify >> "$log" 2>&1 < /dev/null
+rc=$?
+[ "$rc" -eq 124 ] && echo "== verify-at: scripts/verify timed out after 3h" >> "$log"
+finish "$rc"

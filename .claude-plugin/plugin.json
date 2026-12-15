@@ -1,5 +1,5 @@
 {
-  "name": "cursor-kit",
+  "name": "estack",
   "version": "0.3.1",
   "description": "Enzo Bossmann's agent kit for Claude Code: setup skills, verification, checkpoint hooks, ai-memory companion.",
   "author": {

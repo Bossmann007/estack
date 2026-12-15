@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: pr-positive
 tags: [parity, parity-p3]
 execution:
-  prompt: "/cursor-kit:pr"
+  prompt: "/estack:pr"
   allowed_tools: [Skill]
   max_turns: 4
 graders:

@@ -2,6 +2,7 @@
   "name": "bossmann",
   "owner": { "name": "Enzo Bossmann" },
   "plugins": [
-    { "name": "cursor-kit", "source": "./", "description": "Enzo's Claude Code kit: skills + checkpoint hooks" }
-  ]
+    { "name": "estack", "source": "./", "description": "Enzo's Claude Code kit: skills + checkpoint hooks" }
+  ],
+  "renames": { "cursor-kit": "estack" }
 }

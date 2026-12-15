@@ -18,7 +18,7 @@ PNPM_MARKER = "pnpm from the verified tarball"
 
 
 def run(*args, env=None, input=None):
-    return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, env=env, input=input)
+    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=env, input=input)
 
 
 def patched_script(d, old, new):
@@ -26,16 +26,22 @@ def patched_script(d, old, new):
     assert old in text, f"{old} not in verify-at"
     copy = Path(d) / "verify-at"
     copy.write_text(text.replace(old, new))
+    copy.chmod(0o755)
     return copy
 
 
-def pnpm_tarball(cjs=PNPM_MARKER):
+def pnpm_tarball(files=None):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        data = cjs.encode()
-        info = tarfile.TarInfo("package/bin/pnpm.cjs")
-        info.size = len(data)
-        tar.addfile(info, io.BytesIO(data))
+        for name, content in (files or {"bin/pnpm.cjs": PNPM_MARKER}).items():
+            info = tarfile.TarInfo("package/" + name)
+            if isinstance(content, tuple):
+                info.type, info.linkname = tarfile.SYMTYPE, content[1]
+                tar.addfile(info)
+            else:
+                data = content.encode()
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
     return buf.getvalue()
 
 
@@ -120,7 +126,7 @@ class Refusal(unittest.TestCase):
     def test_missing_timeout_exits_69_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             logdir = Path(d) / "logs"
-            r = subprocess.run(["sandbox-exec", "-p", HIDE_TIMEOUT, "bash", str(SCRIPT), GOOD_URL, "a" * 40, str(logdir)],
+            r = subprocess.run(["sandbox-exec", "-p", HIDE_TIMEOUT, str(SCRIPT), GOOD_URL, "a" * 40, str(logdir)],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 69, r.stderr)
             self.assertIn("timeout not found", r.stderr)
@@ -131,7 +137,7 @@ class Refusal(unittest.TestCase):
             script = patched_script(d, "/usr/bin/timeout", "/nonexistent/timeout")
             shim(Path(d) / "home/.cargo/bin/git", "exit 1\n")
             logdir = Path(d) / "logs"
-            r = subprocess.run(["bash", str(script), GOOD_URL, "a" * 40, str(logdir)], capture_output=True, text=True,
+            r = subprocess.run([str(script), GOOD_URL, "a" * 40, str(logdir)], capture_output=True, text=True,
                                env={**os.environ, "HOME": f"{d}/home", "TMPDIR": d})
             self.assertEqual(r.returncode, 69, r.stderr)
             self.assertIn("timeout not found", r.stderr)
@@ -140,7 +146,7 @@ class Refusal(unittest.TestCase):
     def test_undecodable_owner_exits_69(self):
         with tempfile.TemporaryDirectory() as d:
             script = patched_script(d, "/usr/bin/base64", "/usr/bin/false")
-            r = subprocess.run(["bash", str(script), GOOD_URL, "a" * 40], capture_output=True, text=True)
+            r = subprocess.run([str(script), GOOD_URL, "a" * 40], capture_output=True, text=True)
             self.assertEqual(r.returncode, 69, r.stderr)
             self.assertIn("cannot decode the allowed owner", r.stderr)
 
@@ -153,6 +159,29 @@ class Refusal(unittest.TestCase):
             r = run("https://github.com/attacker/r.git", "a" * 40, str(logdir), env={**os.environ, "HOME": f"{d}/home", "TMPDIR": d})
             self.assertEqual(r.returncode, 64, r.stderr)
             self.assertFalse(logdir.exists())
+
+    def test_running_without_bash_p_exits_64_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            shim(Path(d) / "home/.cargo/bin/git", "exit 1\n")
+            logdir = Path(d) / "logs"
+            r = subprocess.run(["bash", str(SCRIPT), GOOD_URL, "a" * 40, str(logdir)], capture_output=True, text=True,
+                               env={**os.environ, "HOME": f"{d}/home", "TMPDIR": d})
+            self.assertEqual(r.returncode, 64, r.stderr)
+            self.assertIn("bash -p", r.stderr)
+            self.assertFalse(logdir.exists())
+
+    def test_control_characters_in_home_or_tmpdir_exit_64_and_write_nothing(self):
+        for name, home_name, tmp_name in [("newline in HOME", "ho\nsha=forged", "t"), ("CR in TMPDIR", "home", "t\rmp"),
+                                          ("tab in HOME", "ho\tme", "t")]:
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                home, tmp = Path(d) / home_name, Path(d) / tmp_name
+                shim(home / ".cargo/bin/git", "exit 1\n")
+                tmp.mkdir(exist_ok=True)
+                logdir = Path(d) / "logs"
+                r = run(GOOD_URL, "a" * 40, str(logdir), env={**os.environ, "HOME": str(home), "TMPDIR": str(tmp)})
+                self.assertEqual(r.returncode, 64, r.stderr)
+                self.assertIn("control characters", r.stderr)
+                self.assertFalse(logdir.exists())
 
     def test_unusable_temp_dir_exits_73(self):
         with tempfile.TemporaryDirectory() as d:
@@ -356,9 +385,9 @@ class StubRepo(unittest.TestCase):
             "for k in range(-1, 6):\n"
             "    stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(time.time() + k))\n"
             "    open(f'{logdir}/{sha}.{stamp}.{os.getpid()}.log', 'w').write('previous run\\n')\n"
-            "os.execv(sys.argv[3], ['bash', sys.argv[4], sys.argv[5], sha, logdir])\n"
+            "os.execv(sys.argv[3], [sys.argv[3], sys.argv[4], sha, logdir])\n"
         )
-        r = subprocess.run([sys.executable, "-c", wrapper, str(self.logdir), sha, shutil.which("bash"), str(SCRIPT), self.url],
+        r = subprocess.run([sys.executable, "-c", wrapper, str(self.logdir), sha, str(SCRIPT), self.url],
                            capture_output=True, text=True, env=self.env)
         self.assertEqual(r.returncode, 73, (r.stdout, r.stderr))
         logs = list(self.logdir.glob("*.log"))
@@ -409,6 +438,37 @@ class StubRepo(unittest.TestCase):
         self.assertEqual(len(names), 1, lines)
         self.assertLessEqual(set(names[0]), ALLOWED_ENV)
         self.assertIn("verified", lines)
+
+    def test_pnpm_11_and_later_run_the_mjs_entry(self):
+        self.tarball.write_bytes(pnpm_tarball({"bin/pnpm.mjs": PNPM_MARKER, "pnpm": "placeholder\n"}))
+        sha = self.pnpm_repo("12.21.0+sha512." + hashlib.sha512(self.tarball.read_bytes()).hexdigest())
+        r, log = self.verify_at(sha)
+        lines = self.assert_log(r, log, sha, 0)
+        runs = [l for l in lines if l.startswith("node-shim ")]
+        self.assertEqual(len(runs), 1, lines)
+        self.assertRegex(runs[0], r"^node-shim /\S+/verify-at\.\w+/package/bin/pnpm\.mjs install --frozen-lockfile --ignore-scripts$")
+        self.assertIn("node-script " + PNPM_MARKER, lines)
+        self.assertIn("verified", lines)
+
+    def test_pnpm_entry_must_be_a_regular_file_inside_the_package(self):
+        outside = Path(self.tmp.name) / "outside"
+        outside.mkdir()
+        (outside / "pnpm.cjs").write_text("outside\n")
+        for name, version, files in [
+            ("12.x without mjs", "12.21.0", {"bin/pnpm.cjs": PNPM_MARKER}),
+            ("10.x without cjs", "10.12.1", {"bin/pnpm.mjs": PNPM_MARKER}),
+            ("entry is a symlink", "1.2.3", {"bin/pnpm.cjs": ("link", str(outside / "pnpm.cjs"))}),
+            ("bin is a symlink", "1.2.3", {"bin": ("link", str(outside))}),
+        ]:
+            with self.subTest(name):
+                shutil.rmtree(self.logdir, ignore_errors=True)
+                self.tarball.write_bytes(pnpm_tarball(files))
+                sha = self.pnpm_repo(f"{version}+sha512." + hashlib.sha512(self.tarball.read_bytes()).hexdigest())
+                r, log = self.verify_at(sha)
+                lines = self.assert_log(r, log, sha, 66)
+                self.assertTrue(any("inside package/" in l for l in lines), lines)
+                self.assertFalse(any(l.startswith("node-shim") for l in lines), lines)
+                self.assertNotIn("verified", lines)
 
     def test_tarball_download_skips_curlrc(self):
         sha = self.pnpm_repo("1.2.3+sha512." + hashlib.sha512(self.tarball.read_bytes()).hexdigest())

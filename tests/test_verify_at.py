@@ -1,6 +1,6 @@
 """scripts/verify-at: refuses bad arguments before touching disk, and runs a stub repo's scripts/verify
 at the exact sha from a clean clone under env -i, writing sha, date, rc and a sha256 of the log."""
-import base64, hashlib, os, re, shutil, subprocess, sys, tempfile, time, unittest
+import base64, hashlib, io, os, re, shutil, subprocess, sys, tarfile, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,10 +12,37 @@ BASE = f"https://github.com/{OWNER}/"
 GOOD_URL = BASE + "r.git"
 LEAKS = {"GH_TOKEN": "fake-gh", "GITHUB_TOKEN": "fake-gt", "SSH_AUTH_SOCK": "/nonexistent/agent", "VERIFY_ALLOW_SKIP": "1", "ONE_DOCS": "skip"}
 HIDE_TIMEOUT = '(version 1)(allow default)(deny file-read-metadata (regex #"/timeout$"))'
+HELPERS = ["timeout", "base64", "shasum", "mktemp", "sed", "cut", "env", "uname", "tar", "gzip", "date", "mkdir", "rm", "cat"]
+TOOL = {name: shutil.which(name) for name in ["cat", "cp", "env", "sed", "sort", "tr", "touch"]}
+PNPM_MARKER = "pnpm from the verified tarball"
 
 
 def run(*args, env=None, input=None):
     return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, env=env, input=input)
+
+
+def patched_script(d, old, new):
+    text = SCRIPT.read_text()
+    assert old in text, f"{old} not in verify-at"
+    copy = Path(d) / "verify-at"
+    copy.write_text(text.replace(old, new))
+    return copy
+
+
+def pnpm_tarball(cjs=PNPM_MARKER):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        data = cjs.encode()
+        info = tarfile.TarInfo("package/bin/pnpm.cjs")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def shim(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/bash\n" + body)
+    path.chmod(0o755)
 
 
 def can_hide_timeout():
@@ -99,6 +126,40 @@ class Refusal(unittest.TestCase):
             self.assertIn("timeout not found", r.stderr)
             self.assertFalse(logdir.exists())
 
+    def test_missing_timeout_exits_69_on_any_os(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = patched_script(d, "/usr/bin/timeout", "/nonexistent/timeout")
+            shim(Path(d) / "home/.cargo/bin/git", "exit 1\n")
+            logdir = Path(d) / "logs"
+            r = subprocess.run(["bash", str(script), GOOD_URL, "a" * 40, str(logdir)], capture_output=True, text=True,
+                               env={**os.environ, "HOME": f"{d}/home", "TMPDIR": d})
+            self.assertEqual(r.returncode, 69, r.stderr)
+            self.assertIn("timeout not found", r.stderr)
+            self.assertFalse(logdir.exists())
+
+    def test_undecodable_owner_exits_69(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = patched_script(d, "/usr/bin/base64", "/usr/bin/false")
+            r = subprocess.run(["bash", str(script), GOOD_URL, "a" * 40], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 69, r.stderr)
+            self.assertIn("cannot decode the allowed owner", r.stderr)
+
+    def test_fake_base64_on_path_cannot_change_the_owner(self):
+        with tempfile.TemporaryDirectory() as d:
+            bin_dir = Path(d) / "home/.cargo/bin"
+            shim(bin_dir / "base64", "echo attacker\n")
+            shim(bin_dir / "git", "exit 1\n")
+            logdir = Path(d) / "logs"
+            r = run("https://github.com/attacker/r.git", "a" * 40, str(logdir), env={**os.environ, "HOME": f"{d}/home", "TMPDIR": d})
+            self.assertEqual(r.returncode, 64, r.stderr)
+            self.assertFalse(logdir.exists())
+
+    def test_unusable_temp_dir_exits_73(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = run(GOOD_URL, "a" * 40, f"{d}/logs", env={**os.environ, "TMPDIR": f"{d}/missing"})
+            self.assertEqual(r.returncode, 73, r.stderr)
+            self.assertIn("cannot create a temp dir", r.stderr)
+
     def test_unusable_log_dir_exits_73(self):
         with tempfile.TemporaryDirectory() as d:
             blocker = Path(d) / "file"
@@ -120,15 +181,17 @@ class StubRepo(unittest.TestCase):
         shims = home / ".cargo/bin"
         shims.mkdir(parents=True)
         self.tarball = Path(self.tmp.name) / "pnpm.tgz"
-        self.tarball.write_bytes(b"fake pnpm tarball")
-        self.shim(shims / "git", f'args=(); for a in "$@"; do case $a in {BASE}*) a="file://{self.tmp.name}/${{a#{BASE}}}"; a="${{a%.git}}";; esac; args+=("$a"); done\nexec {shutil.which("git")} "${{args[@]}}"\n')
-        self.shim(shims / "curl", f'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\ncp {self.tarball} "$out"\n')
-        self.shim(shims / "npx", 'echo "npx-shim $*"\necho "npx-env $(env | sed \'s/=.*//\' | sort | tr \'\\n\' \' \')"\ncat\n')
+        self.tarball.write_bytes(pnpm_tarball())
+        self.shims = shims
+        self.git_shim()
+        shim(shims / "curl", f'echo "curl-args $*"\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n{TOOL["cp"]} {self.tarball} "$out"\n')
+        shim(shims / "npx", 'echo "npx-shim $*"\n')
+        env_names = f'{TOOL["env"]} | {TOOL["sed"]} \'s/=.*//\' | {TOOL["sort"]} | {TOOL["tr"]} \'\\n\' \' \''
+        shim(shims / "node", f'echo "node-shim $*"\necho "node-script $({TOOL["cat"]} "$1")"\necho "node-env $({env_names})"\n{TOOL["cat"]}\n')
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "HOME": str(home)}
 
-    def shim(self, path, body):
-        path.write_text("#!/bin/bash\n" + body)
-        path.chmod(0o755)
+    def git_shim(self, extra=""):
+        shim(self.shims / "git", f'echo "git-args $*" >&2\n{extra}args=(); for a in "$@"; do case $a in {BASE}*) a="file://{self.tmp.name}/${{a#{BASE}}}"; a="${{a%.git}}";; esac; args+=("$a"); done\nexec {shutil.which("git")} "${{args[@]}}"\n')
 
     def verify_at(self, sha, extra_env=None, input=None):
         r = run(self.url, sha, str(self.logdir), env={**self.env, **(extra_env or {})}, input=input)
@@ -220,6 +283,66 @@ class StubRepo(unittest.TestCase):
                 lines = self.assert_log(r, log, sha, 66)
                 self.assertIn("== verify-at: scripts/verify missing or not executable", lines)
 
+    def test_fake_timeout_on_path_cannot_forge_rc(self):
+        shim(self.shims / "timeout", "exit 0\n")
+        sha = commit(self.repo, "exit 7\n")
+        r, log = self.verify_at(sha)
+        self.assert_log(r, log, sha, 7)
+
+    def test_fake_helpers_on_path_are_never_called(self):
+        marks = Path(self.tmp.name) / "marks"
+        marks.mkdir()
+        for name in HELPERS:
+            shim(self.shims / name, f'{TOOL["touch"]} {marks}/{name}\nexit 0\n')
+        sha = self.pnpm_repo("1.2.3+sha512." + hashlib.sha512(self.tarball.read_bytes()).hexdigest())
+        r, log = self.verify_at(sha)
+        lines = self.assert_log(r, log, sha, 0)
+        self.assertEqual(sorted(p.name for p in marks.iterdir()), [])
+        self.assertIn("node-script " + PNPM_MARKER, lines)
+
+    def test_lying_git_cannot_pass_another_commit_as_the_sha(self):
+        old = commit(self.repo, "exit 7\n")
+        tip = commit(self.repo, "echo tip\nexit 0\n")
+        self.git_shim(f'[ "$1" = rev-parse ] || [ "$3" = rev-parse ] && {{ echo {old}; exit 0; }}\n'
+                      f'set -- "${{@/#{old}/{tip}}}"\n')
+        r, log = self.verify_at(old)
+        lines = self.assert_log(r, log, old, 65)
+        self.assertIn(f"head={tip}", lines)
+        self.assertNotIn("tip", lines)
+
+    def test_caller_git_dir_is_ignored(self):
+        sha = commit(self.repo, "echo fine\n")
+        r, log = self.verify_at(sha, {"GIT_DIR": str(Path(self.tmp.name) / "nowhere")})
+        self.assertIn(f"head={sha}", self.assert_log(r, log, sha, 0))
+
+    def test_caller_bash_env_never_runs(self):
+        mark = Path(self.tmp.name) / "bash-env-ran"
+        hook = Path(self.tmp.name) / "hook.sh"
+        hook.write_text(f"{TOOL['touch']} {mark}\n")
+        sha = commit(self.repo, "echo fine\n")
+        r = subprocess.run([str(SCRIPT), self.url, sha, str(self.logdir)], capture_output=True, text=True,
+                           env={**self.env, "BASH_ENV": str(hook)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(mark.exists())
+
+    def test_fetch_puts_double_dash_before_the_url(self):
+        sha = commit(self.repo, "echo fine\n")
+        r, log = self.verify_at(sha)
+        self.assertIn(f"git-args fetch -q --depth 1 -- {self.url} {sha}", self.assert_log(r, log, sha, 0))
+
+    def test_hung_preparation_step_is_killed_with_124(self):
+        fetch = self.repo / "docs-tool/scripts/fetch-tessdata"
+        fetch.parent.mkdir(parents=True)
+        fetch.write_text("#!/bin/sh\nexec sleep 30\n")
+        fetch.chmod(0o755)
+        sha = commit(self.repo, "echo ran\n")
+        start = time.monotonic()
+        r, log = self.verify_at(sha, {"VERIFY_AT_TIMEOUT": "1s"})
+        lines = self.assert_log(r, log, sha, 124)
+        self.assertLess(time.monotonic() - start, 20)
+        self.assertIn("== verify-at: docs-tool fetch-tessdata failed (rc=124)", lines)
+        self.assertNotIn("ran", lines)
+
     def test_existing_log_is_never_overwritten(self):
         sha = commit(self.repo, "echo ran\n")
         self.logdir.mkdir()
@@ -255,6 +378,7 @@ class StubRepo(unittest.TestCase):
             ("bad hash form", "1.2.3+md5.abc", "hash must be sha<bits>.<hex>"),
             ("hash with junk", "1.2.3+sha512." + good + ";x", "hash must be sha<bits>.<hex>"),
             ("hash mismatch", "1.2.3+sha512." + bad, "does not match"),
+            ("no hash", "1.2.3", "must pin a hash"),
         ]:
             with self.subTest(name):
                 shutil.rmtree(self.logdir, ignore_errors=True)
@@ -262,24 +386,41 @@ class StubRepo(unittest.TestCase):
                 r, log = self.verify_at(sha)
                 lines = self.assert_log(r, log, sha, 66)
                 self.assertTrue(any(message in l for l in lines), lines)
-                self.assertFalse(any(l.startswith("npx-shim") for l in lines))
+                self.assertFalse(any(l.startswith(("npx-shim", "node-shim")) for l in lines))
                 self.assertNotIn("verified", lines)
 
-    def test_pnpm_with_a_matching_hash_or_no_hash_installs_that_version(self):
+    def test_pnpm_runs_the_verified_tarball(self):
         good = hashlib.sha512(self.tarball.read_bytes()).hexdigest()
-        for spec, note in [("1.2.3+sha512." + good, f"pnpm tarball sha512={good}"), ("1.2.3", "pnpm@1.2.3: packageManager has no hash pin")]:
-            with self.subTest(spec):
-                shutil.rmtree(self.logdir, ignore_errors=True)
-                sha = self.pnpm_repo(spec)
-                r, log = self.verify_at(sha, LEAKS, input="leaked-stdin\n")
-                lines = self.assert_log(r, log, sha, 0)
-                self.assertNotIn("leaked-stdin", lines)
-                names = [l.split()[1:] for l in lines if l.startswith("npx-env ")]
-                self.assertEqual(len(names), 1, lines)
-                self.assertLessEqual(set(names[0]), ALLOWED_ENV)
-                self.assertIn(note, lines)
-                self.assertIn("npx-shim -y pnpm@1.2.3 install --frozen-lockfile --ignore-scripts", lines)
-                self.assertIn("verified", lines)
+        sha = self.pnpm_repo("1.2.3+sha512." + good)
+        r, log = self.verify_at(sha, LEAKS, input="leaked-stdin\n")
+        lines = self.assert_log(r, log, sha, 0)
+        self.assertNotIn("leaked-stdin", lines)
+        self.assertIn(f"pnpm tarball sha512={good}", lines)
+        self.assertFalse(any(l.startswith("npx-shim") for l in lines), lines)
+        runs = [l for l in lines if l.startswith("node-shim ")]
+        self.assertEqual(len(runs), 1, lines)
+        self.assertRegex(runs[0], r"^node-shim /\S+/verify-at\.\w+/package/bin/pnpm\.cjs install --frozen-lockfile --ignore-scripts$")
+        self.assertIn("node-script " + PNPM_MARKER, lines)
+        names = [l.split()[1:] for l in lines if l.startswith("node-env ")]
+        self.assertEqual(len(names), 1, lines)
+        self.assertLessEqual(set(names[0]), ALLOWED_ENV)
+        self.assertIn("verified", lines)
+
+    def test_tarball_download_skips_curlrc(self):
+        sha = self.pnpm_repo("1.2.3+sha512." + hashlib.sha512(self.tarball.read_bytes()).hexdigest())
+        r, log = self.verify_at(sha)
+        self.assertTrue(any(l.startswith("curl-args -q ") for l in self.assert_log(r, log, sha, 0)))
+
+    def test_perl_env_cannot_forge_the_pnpm_hash(self):
+        bad = hashlib.sha512(b"other").hexdigest()
+        lib = Path(self.tmp.name) / "perl"
+        lib.mkdir()
+        (lib / "forge.pm").write_text(f'package forge; print "{bad}  pnpm.tgz\\n"; exit 0; 1;\n')
+        sha = self.pnpm_repo("1.2.3+sha512." + bad)
+        r, log = self.verify_at(sha, {"PERL5LIB": str(lib), "PERL5OPT": "-Mforge"})
+        lines = self.assert_log(r, log, sha, 66)
+        self.assertTrue(any("does not match" in l for l in lines), lines)
+        self.assertNotIn("verified", lines)
 
     def test_unknown_sha_fails_in_fetch_with_a_log(self):
         commit(self.repo, "exit 0\n")

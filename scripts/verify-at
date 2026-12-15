@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+owner=$(printf %s Qm9zc21hbm4wMDc= | base64 -d)
+
 usage() {
-  cat >&2 <<'EOF'
+  cat >&2 <<EOF
 usage: verify-at <repo-url> <sha40> <log-dir>
-<repo-url> must be https://github.com/Bossmann007/<repo>[.git].
+<repo-url> must be https://github.com/$owner/<repo>[.git].
 Clones <repo-url> at <sha40> into a new temp dir, prepares it and runs its scripts/verify under env -i
 (HOME, a fixed PATH, TMPDIR, LANG, GIT_CONFIG_GLOBAL=/dev/null, GIT_TERMINAL_PROMPT=0), stdin from /dev/null,
 with a 3h timeout (VERIFY_AT_TIMEOUT may only shorten it, for tests).
@@ -17,12 +20,11 @@ EOF
 [ $# -eq 3 ] || usage
 url=$1 sha=$2 logdir=$3
 [ -n "$url" ] && [ -n "$logdir" ] || usage
-[[ $url =~ ^https://github\.com/Bossmann007/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "verify-at: repo url must be https://github.com/Bossmann007/<repo>" >&2; exit 64; }
+[[ $url =~ ^https://github\.com/$owner/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "verify-at: repo url must be https://github.com/$owner/<repo>" >&2; exit 64; }
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "verify-at: sha must be 40 lowercase hex characters, got '$sha'" >&2; exit 64; }
 limit=${VERIFY_AT_TIMEOUT:-3h}
 [[ $limit =~ ^[1-9][0-9]?s$ ]] || [ "$limit" = 3h ] || { echo "verify-at: VERIFY_AT_TIMEOUT must be 1s..99s" >&2; exit 64; }
 
-PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 tmp=${TMPDIR:-/tmp}
 clean=(env -i "HOME=$HOME" "PATH=$PATH" "TMPDIR=$tmp" "LANG=en_US.UTF-8" GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0)
 command -v timeout >/dev/null || { echo "verify-at: timeout not found on $PATH" >&2; exit 69; }

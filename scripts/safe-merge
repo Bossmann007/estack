@@ -5,14 +5,16 @@ export LC_ALL=C
 
 PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 owner=$(printf %s Qm9zc21hbm4wMDc= | /usr/bin/base64 -d)
-renamed_site=$(printf %s c2l0ZS1EcmEtTGlnaWFuYS1NYWZmaW5p | /usr/bin/base64 -d)
-[ -n "$owner" ] && [ -n "$renamed_site" ] || { echo "safe-merge: cannot decode the allowed owner or the refused repos" >&2; exit 69; }
+[ -n "$owner" ] || { echo "safe-merge: cannot decode the allowed owner" >&2; exit 69; }
+hand_merged_names=(SiteLili content-engine)
+hand_merged_ids=(1350938779 1393757925)
 
 usage() {
   /bin/cat >&2 <<EOT
 usage: safe-merge <repo-url> <pr-number> <sha40> <verify-at-log> <cr-approval-file> <sr-approval-file>
 Merges one PR with a merge commit, and only when every check below holds. There are no options.
-- <repo-url> is https://github.com/$owner/<repo>[.git], the repo's current name, and not a repo merged only by hand.
+- <repo-url> is https://github.com/$owner/<repo>[.git], the repo's current name, and not a repo merged only by hand
+  (refused by name and by GitHub repo id, which a rename does not change).
 - Each approval file holds one line and nothing else: "CR APPROVE <sha40>" and "SR APPROVE <sha40>".
 - The PR is open and its head, read from <repo-url>, is <sha40>.
 - <verify-at-log> is a log of scripts/verify-at for <repo-url> at <sha40>: the sha is the same in the file name, the
@@ -23,7 +25,7 @@ Merges one PR with a merge commit, and only when every check below holds. There 
 Then runs: gh pr merge <pr-number> --repo $owner/<repo> --merge --match-head-commit <sha40>, and exits with its code.
 The log is a record, not proof: until verify-at runs as a separate macOS user or VM, code under test can write a valid
 log for any sha. The approval files are not proof either: whoever runs safe-merge writes them.
-Exits 64 for bad arguments or no bash -p, 65 for a refusal, 69 when a name cannot be decoded.
+Exits 64 for bad arguments or no bash -p, 65 for a refusal, 69 when the owner cannot be decoded.
 EOT
   exit 64
 }
@@ -39,7 +41,7 @@ url=$1 pr=$2 sha=$3 log=$4 cr=$5 sr=$6
 shopt -s nocasematch
 repo=${url##*/}
 [[ $repo != *.git ]] || repo=${repo%.*}
-for name in SiteLili content-engine "$renamed_site"; do
+for name in "${hand_merged_names[@]}"; do
   [[ $repo != "$name" ]] || refuse "$repo is merged only by hand"
 done
 shopt -u nocasematch
@@ -84,6 +86,10 @@ done
 
 cd / || refuse "cannot leave the current directory"
 clean=(/usr/bin/env -i "HOME=$HOME" "PATH=$PATH" LANG=en_US.UTF-8 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GH_HOST=github.com)
+id=$("${clean[@]}" gh api "repos/$owner/$repo" --jq .id < /dev/null) && [[ $id =~ ^[0-9]+$ ]] || refuse "cannot read the repo id with gh"
+for hand_merged in "${hand_merged_ids[@]}"; do
+  [ "$id" != "$hand_merged" ] || refuse "$repo is merged only by hand (repo id $id)"
+done
 ref=refs/pull/$pr/head
 heads=$("${clean[@]}" git ls-remote -- "$url" "$ref" < /dev/null) || refuse "cannot read the PR head from $url"
 [ "$heads" = "$sha"$'\t'"$ref" ] || refuse "PR head is not $sha: ${heads:-no $ref}"

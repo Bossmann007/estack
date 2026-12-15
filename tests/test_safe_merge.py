@@ -1,6 +1,6 @@
 """scripts/safe-merge: every refusal names its reason and never reaches gh pr merge; the one accepted case runs exactly
 gh pr merge <N> --repo <owner/repo> --merge --match-head-commit <sha40>. gh and git are stubs found on the script's PATH."""
-import base64, os, subprocess, tempfile, unittest
+import os, subprocess, tempfile, unittest
 from pathlib import Path
 
 import test_verify_at as va
@@ -10,7 +10,7 @@ SHA = "a1" * 20
 OTHER = "b2" * 20
 STAMP = "20261215T100000Z"
 OLDER, NEWER = "20261215T095959Z", "20261215T100001Z"
-RENAMED_SITE = base64.b64decode("c2l0ZS1EcmEtTGlnaWFuYS1NYWZmaW5p").decode()
+HAND_MERGED_IDS = ["1350938779", "1393757925"]
 HEADER_LINES = 15
 
 
@@ -45,7 +45,7 @@ class Gate(unittest.TestCase):
         path.write_text(log_text(**kw))
         return path
 
-    def stub(self, refs=None, view=None, merge_rc=0, git_rc=0, view_rc=0):
+    def stub(self, refs=None, view=None, merge_rc=0, git_rc=0, view_rc=0, repo_id="42", id_rc=0):
         refs = f"{SHA}\trefs/pull/7/head" if refs is None else refs
         view = f"{va.BASE}r/pull/7 OPEN" if view is None else view
         names = f'{va.TOOL["env"]} | {va.TOOL["sed"]} "s/=.*//" | {va.TOOL["sort"]} | {va.TOOL["tr"]} "\\n" " "'
@@ -53,7 +53,7 @@ class Gate(unittest.TestCase):
         (self.d / "refs").write_text(refs + "\n")
         (self.d / "view").write_text(view + "\n")
         va.shim(self.bin / "git", f'{record}{va.TOOL["cat"]} {self.d}/refs\nexit {git_rc}\n')
-        va.shim(self.bin / "gh", f'{record}[ "$2" = merge ] && exit {merge_rc}\n{va.TOOL["cat"]} {self.d}/view\nexit {view_rc}\n')
+        va.shim(self.bin / "gh", f'{record}[ "$2" = merge ] && exit {merge_rc}\n[ "$1" = api ] && {{ echo "{repo_id}"; exit {id_rc}; }}\n{va.TOOL["cat"]} {self.d}/view\nexit {view_rc}\n')
 
     def args(self):
         return [self.url, self.pr, self.sha, str(self.log), str(self.cr), str(self.sr)]
@@ -88,6 +88,7 @@ class Accepted(Gate):
         pinned = " in / host=github.com config=/dev/null prompt=0"
         calls = [c.split(" env ") for c in self.recorded()]
         self.assertEqual([c[0] for c in calls], [
+            f"gh <api> <repos/{va.OWNER}/r> <--jq> <.id>{pinned}",
             f"git <ls-remote> <--> <{va.BASE}r.git> <refs/pull/7/head>{pinned}",
             f'gh <pr> <view> <7> <--repo> <{va.OWNER}/r> <--json> <url,state> <--jq> <.url + " " + .state>{pinned}',
             f"gh <pr> <merge> <7> <--repo> <{va.OWNER}/r> <--merge> <--match-head-commit> <{SHA}>{pinned}"])
@@ -155,8 +156,7 @@ class Arguments(Gate):
                 self.refuses("repo url must be", rc=64)
 
     def test_refused_repos_in_any_spelling(self):
-        for name in ["SiteLili", "SiteLili.git", "sitelili", "SITELILI.GIT", "content-engine", "Content-Engine.git",
-                     RENAMED_SITE, RENAMED_SITE.lower() + ".git"]:
+        for name in ["SiteLili", "SiteLili.git", "sitelili", "SITELILI.GIT", "content-engine", "Content-Engine.git"]:
             with self.subTest(name):
                 self.url = va.BASE + name
                 self.refuses("is merged only by hand", rc=65)
@@ -180,21 +180,29 @@ class Arguments(Gate):
         self.assertIn("bash -p", r.stderr)
         self.assertEqual(self.recorded(), [])
 
-    def test_undecodable_names_exit_69(self):
-        text = SCRIPT.read_text()
-        for n in range(text.count("/usr/bin/base64")):
-            with self.subTest(n):
-                parts = text.split("/usr/bin/base64")
-                self.script = self.d / "safe-merge"
-                self.script.write_text("/usr/bin/base64".join(parts[:n + 1]) + "/usr/bin/false" + "/usr/bin/base64".join(parts[n + 1:]))
-                self.script.chmod(0o755)
-                self.refuses("cannot decode", rc=69)
+    def test_undecodable_owner_exits_69(self):
+        self.script = self.d / "safe-merge"
+        self.script.write_text(SCRIPT.read_text().replace("/usr/bin/base64", "/usr/bin/false"))
+        self.script.chmod(0o755)
+        self.refuses("cannot decode", rc=69)
 
     def test_usage_says_the_log_is_not_proof(self):
         self.assertIn("a record, not proof", self.gate(args=[]).stderr)
 
 
 class PullRequest(Gate):
+    def test_refused_repo_ids_under_any_name(self):
+        for repo_id in HAND_MERGED_IDS:
+            with self.subTest(repo_id):
+                self.stub(repo_id=repo_id)
+                self.refuses("is merged only by hand (repo id")
+
+    def test_repo_id_that_cannot_be_read(self):
+        for kw in [{"id_rc": 1}, {"repo_id": ""}, {"repo_id": "null"}, {"repo_id": "42\n43"}]:
+            with self.subTest(kw):
+                self.stub(**kw)
+                self.refuses("cannot read the repo id")
+
     def test_head_is_another_sha(self):
         self.stub(refs=f"{OTHER}\trefs/pull/7/head")
         self.refuses("PR head is not")

@@ -1,4 +1,5 @@
 #!/bin/bash -p
+case $- in *p*) ;; *) echo "verify-at: must run under bash -p: execute it directly (./scripts/verify-at), not via bash" >&2; exit 64 ;; esac
 set -uo pipefail
 
 PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -14,9 +15,10 @@ Clones <repo-url> at <sha40> into a new temp dir, prepares it and runs its scrip
 step and scripts/verify run under env -i (HOME, a fixed PATH, TMPDIR, LANG, GIT_CONFIG_GLOBAL=/dev/null,
 GIT_TERMINAL_PROMPT=0), stdin from /dev/null, with a 3h timeout each (VERIFY_AT_TIMEOUT may only shorten it,
 for tests). verify-at calls its own helpers by absolute path.
-A pnpm repo must pin packageManager pnpm@N.N.N+sha<bits>.<hex>; verify-at runs that exact tarball with node.
+A pnpm repo must pin packageManager pnpm@N.N.N+sha<bits>.<hex>; verify-at runs that exact tarball with node
+(bin/pnpm.mjs from pnpm 11, bin/pnpm.cjs before). Run it as an executable: bash -p is required.
 Writes <log-dir>/<sha40>.<UTC stamp>.<pid>.log: first lines sha= and date=, last line rc=N; then <log>.sha256.
-Exits with rc=N. Refusals: 64 bad arguments, 69 no timeout or no owner, 73 log dir or temp dir unusable (no rc line).
+Exits with rc=N. Refusals: 64 bad arguments, no bash -p, or control characters in HOME or TMPDIR, 69 no timeout or no owner, 73 log dir or temp dir unusable (no rc line).
 The .sha256 catches accidental changes, not forgery: a consumer runs shasum -c on it and reads only the last line.
 EOF
   exit 64
@@ -30,6 +32,7 @@ limit=${VERIFY_AT_TIMEOUT:-3h}
 [[ $limit =~ ^[1-9][0-9]?s$ ]] || [ "$limit" = 3h ] || { echo "verify-at: VERIFY_AT_TIMEOUT must be 1s..99s" >&2; exit 64; }
 
 tmp=${TMPDIR:-/tmp}
+[[ $HOME$tmp != *[[:cntrl:]]* ]] || { echo "verify-at: HOME and TMPDIR must not contain control characters" >&2; exit 64; }
 clean=(/usr/bin/env -i "HOME=$HOME" "PATH=$PATH" "TMPDIR=$tmp" "LANG=en_US.UTF-8" GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0)
 [ -f "$timeout_bin" ] && [ -x "$timeout_bin" ] || { echo "verify-at: timeout not found at $timeout_bin" >&2; exit 69; }
 
@@ -91,7 +94,12 @@ if [ -f "$repo/package.json" ] && [ -f "$repo/pnpm-lock.yaml" ]; then
   echo "pnpm tarball ${pin%%.*}=$have" >> "$log"
   [ "$have" = "${pin#*.}" ] || fail 66 "pnpm@$pm tarball hash does not match the packageManager pin"
   step "pnpm@$pm unpack" "$work" /usr/bin/env PATH=/usr/bin:/bin /usr/bin/tar -xzf pnpm.tgz
-  step "pnpm@$pm install" "$repo" node "$work/package/bin/pnpm.cjs" install --frozen-lockfile --ignore-scripts
+  entry=bin/pnpm.cjs
+  [ "${pm%%.*}" -lt 11 ] || entry=bin/pnpm.mjs
+  pkg=$(cd -P "$work/package" 2>/dev/null && pwd -P)
+  bin=$(cd -P "$work/package/bin" 2>/dev/null && pwd -P)
+  [ -n "$pkg" ] && [ "$bin" = "$pkg/bin" ] && [ -f "$pkg/$entry" ] && [ ! -L "$pkg/$entry" ] || fail 66 "pnpm@$pm tarball has no regular $entry inside package/"
+  step "pnpm@$pm install" "$repo" node "$pkg/$entry" install --frozen-lockfile --ignore-scripts
 fi
 if [ -f "$repo/docs-tool/pyproject.toml" ]; then
   step "docs-tool uv sync" "$repo/docs-tool" uv sync --frozen

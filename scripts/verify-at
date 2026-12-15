@@ -1,25 +1,37 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-usage() { echo "usage: verify-at <repo-url> <sha40> <log-dir>" >&2; exit 64; }
+usage() {
+  cat >&2 <<'EOF'
+usage: verify-at <repo-url> <sha40> <log-dir>
+Clones <repo-url> at <sha40> into a new temp dir, prepares it and runs its scripts/verify under env -i
+(HOME, a fixed PATH, TMPDIR, LANG), with a 3h timeout (VERIFY_AT_TIMEOUT may only shorten it, for tests).
+Writes <log-dir>/<sha40>.<UTC stamp>.<pid>.log: first lines sha= and date=, last line rc=N; then <log>.sha256.
+Exits with rc=N. Refusals: 64 bad arguments, 69 no timeout, 73 log dir or temp dir unusable (no rc line).
+The .sha256 catches accidental changes, not forgery: a consumer runs shasum -c on it and reads only the last line.
+EOF
+  exit 64
+}
 [ $# -eq 3 ] || usage
 url=$1 sha=$2 logdir=$3
 [ -n "$url" ] && [ -n "$logdir" ] || usage
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "verify-at: sha must be 40 lowercase hex characters, got '$sha'" >&2; exit 64; }
-command -v timeout >/dev/null || { echo "verify-at: timeout not found on PATH" >&2; exit 69; }
+limit=${VERIFY_AT_TIMEOUT:-3h}
+[[ $limit =~ ^[1-9][0-9]?s$ ]] || [ "$limit" = 3h ] || { echo "verify-at: VERIFY_AT_TIMEOUT must be 1s..99s" >&2; exit 64; }
 
-mkdir -p "$logdir" || exit 73
-logdir=$(cd "$logdir" && pwd) || exit 73
+PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+tmp=${TMPDIR:-/tmp}
+clean=(env -i "HOME=$HOME" "PATH=$PATH" "TMPDIR=$tmp" "LANG=en_US.UTF-8")
+command -v timeout >/dev/null || { echo "verify-at: timeout not found on $PATH" >&2; exit 69; }
+
+mkdir -p "$logdir" 2>/dev/null && logdir=$(cd "$logdir" && pwd) || { echo "verify-at: cannot use log dir $logdir" >&2; exit 73; }
 name="$sha.$(date -u +%Y%m%dT%H%M%SZ).$$.log"
 log="$logdir/$name"
-( set -o noclobber; : > "$log" ) || { echo "verify-at: cannot create $log" >&2; exit 73; }
+( set -o noclobber; : > "$log" ) 2>/dev/null || { echo "verify-at: $log exists or cannot be created" >&2; exit 73; }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/verify-at.XXXXXX") || exit 73
+work=$(mktemp -d "$tmp/verify-at.XXXXXX") || { echo "verify-at: cannot create a temp dir in $tmp" >&2; exit 73; }
 trap 'rm -rf "$work"' EXIT
 repo="$work/repo"
-
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
-unset ONE_DOCS
 
 finish() {
   local rc=$1
@@ -29,56 +41,56 @@ finish() {
   exit "$rc"
 }
 
+fail() { echo "== verify-at: $2" >> "$log"; finish "$1"; }
+
 step() {
-  local label=$1; shift
+  local label=$1 dir=$2; shift 2
   echo "== verify-at: $label" >> "$log"
-  "$@" >> "$log" 2>&1
+  (cd "$dir" && exec "${clean[@]}" "$@") >> "$log" 2>&1 < /dev/null
   local rc=$?
-  [ "$rc" -eq 0 ] || { echo "== verify-at: $label failed (rc=$rc)" >> "$log"; finish "$rc"; }
+  [ "$rc" -eq 0 ] || fail "$rc" "$label failed (rc=$rc)"
 }
-
-in_dir() { local d=$1; shift; (cd "$d" && "$@"); }
-
-require() { [ -e "$1" ] || { echo "missing $1"; return 1; }; }
 
 {
   echo "sha=$sha"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "url=$url"
   echo "host=$(uname -sm)"
+  echo "timeout=$limit"
+  printf 'env %s\n' "${clean[@]:2}"
 } >> "$log"
 echo "verify-at: writing $log"
 
-step "clone" git init -q "$repo"
-step "fetch $sha" git -C "$repo" fetch -q --depth 1 "$url" "$sha"
-step "checkout" git -C "$repo" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+step "clone" "$work" git init -q "$repo"
+step "fetch $sha" "$repo" git fetch -q --depth 1 "$url" "$sha"
+step "checkout" "$repo" git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
 head=$(git -C "$repo" rev-parse HEAD)
 echo "head=$head" >> "$log"
-[ "$head" = "$sha" ] || { echo "== verify-at: HEAD is $head, expected $sha" >> "$log"; finish 65; }
-[ -x "$repo/scripts/verify" ] || { echo "== verify-at: scripts/verify missing or not executable" >> "$log"; finish 66; }
+[ "$head" = "$sha" ] || fail 65 "HEAD is $head, expected $sha"
+[ -f "$repo/scripts/verify" ] && [ -x "$repo/scripts/verify" ] || fail 66 "scripts/verify missing or not executable"
 
 if [ -f "$repo/package.json" ] && [ -f "$repo/pnpm-lock.yaml" ]; then
   pm=$(sed -n 's/.*"packageManager": *"pnpm@\([^"+]*\).*/\1/p' "$repo/package.json")
-  [ -n "$pm" ] || { echo "== verify-at: package.json has no pnpm packageManager pin" >> "$log"; finish 66; }
-  step "pnpm@$pm install" in_dir "$repo" npx -y "pnpm@$pm" install --frozen-lockfile --ignore-scripts
+  [ -n "$pm" ] || fail 66 "package.json has no pnpm packageManager pin"
+  step "pnpm@$pm install" "$repo" npx -y "pnpm@$pm" install --frozen-lockfile --ignore-scripts
 fi
 if [ -f "$repo/docs-tool/pyproject.toml" ]; then
-  step "docs-tool uv sync" in_dir "$repo/docs-tool" uv sync --frozen
+  step "docs-tool uv sync" "$repo/docs-tool" uv sync --frozen
 fi
 if [ -x "$repo/docs-tool/scripts/fetch-tessdata" ]; then
-  step "docs-tool fetch-tessdata" "$repo/docs-tool/scripts/fetch-tessdata"
-  step "docs-tool tessdata sha256" in_dir "$repo/docs-tool/.tessdata" shasum -a 256 -c ../tessdata.sha256
+  step "docs-tool fetch-tessdata" "$repo/docs-tool" scripts/fetch-tessdata
+  step "docs-tool tessdata sha256" "$repo/docs-tool/.tessdata" shasum -a 256 -c ../tessdata.sha256
 fi
 if [ -x "$repo/one-docs/scripts/fetch-native" ]; then
-  step "one-docs fetch-native" "$repo/one-docs/scripts/fetch-native"
-  step "one-docs vendor/src" require "$repo/one-docs/vendor/src"
+  step "one-docs fetch-native" "$repo/one-docs" scripts/fetch-native
+  step "one-docs vendor/src" "$repo/one-docs" test -d vendor/src
 fi
 if [ -f "$repo/one-docs/Cargo.lock" ]; then
-  step "one-docs cargo fetch" in_dir "$repo/one-docs" cargo fetch --locked
+  step "one-docs cargo fetch" "$repo/one-docs" cargo fetch --locked
 fi
 
 echo "== verify-at: scripts/verify" >> "$log"
-in_dir "$repo" timeout -k 60 3h scripts/verify >> "$log" 2>&1 < /dev/null
+(cd "$repo" && exec "${clean[@]}" timeout -k 60 "$limit" scripts/verify) >> "$log" 2>&1 < /dev/null
 rc=$?
-[ "$rc" -eq 124 ] && echo "== verify-at: scripts/verify timed out after 3h" >> "$log"
+[ "$rc" -eq 124 ] && echo "== verify-at: scripts/verify timed out after $limit" >> "$log"
 finish "$rc"

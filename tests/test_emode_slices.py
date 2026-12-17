@@ -20,6 +20,7 @@ class T(unittest.TestCase):
     def test_spec_is_cut_into_vertical_slices_in_the_pstack_shape(self):
         spec = step(2)
         self.assertIn("playbooks/multi-phase-plan.md", spec)
+        self.assertIn("Work that needs more than one PR: `SPEC.md`", spec)
         for rule in (r"depends on", r"vertical", r"one fresh context", r"[Pp]refactoring", r"no tracker issues"):
             self.assertRegex(spec, rule)
 

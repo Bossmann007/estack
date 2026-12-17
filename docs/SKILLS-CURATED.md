@@ -21,7 +21,7 @@
 
 ## Removidas (enterprise / time / meta / Windows-incompat)
 
-`wayfinder`, `triage`, `improve-codebase-architecture`, `to-tickets`, `scaffold-exercises`, `setup-pre-commit`, `wizard`, `writing-for-agents`, `to-questionnaire`, `ask-matt`, `codebase-design`
+`triage`, `improve-codebase-architecture`, `to-tickets` (its slicing rules live in `emode` §2), `scaffold-exercises`, `setup-pre-commit`, `wizard`, `writing-for-agents`, `to-questionnaire`, `ask-matt`, `codebase-design`
 
 ## Removidas (kit env — pouco usadas; lógica coberta por rules/hooks/setup)
 

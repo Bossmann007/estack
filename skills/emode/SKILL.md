@@ -84,7 +84,7 @@ Specialist bots: only in a session running in OpenBot (`openbot.send_message`); 
 
 ## 5. Ship
 
-PR with evidence (`pr` skill: what changed, how it was verified). Commit, push, PR and merge follow the Commit and merge rule in the bot's own Hard rules, with every condition it lists (reviews, checks, clinic repos, Enzo's approval); without that rule, no commit or push unless asked, and never merge unless asked.
+PR with evidence (`pr` skill: what changed, how it was verified). Commit, push, PR and merge follow the Commit and merge rule in the bot's own Hard rules, with every condition it lists (reviews, checks, clinic repos, Enzo's approval); without that rule, no commit or push unless asked, and never merge unless asked. An allowed merge in the repos estack, One or bots runs through estack's `scripts/safe-merge` (run it without arguments for usage), never a bare `gh pr merge`; if it refuses, stop and report the reason. It refuses every other repo: there, pin the reviewed head with `--match-head-commit`.
 
 - Docs ship with the code: when a decision changed, the same PR updates the decision table/ADR and `SPEC.md`; a PR whose code contradicts its SPEC is not ready. Before the PR, read the changed behavior against README/SPEC/docs and fix any gap (idea from gstack `/document-release`).
 - End of a phase, or when asked "are we doing it right?": `senior-check` (process, versions, docs, git hygiene, secrets, default approaches); its FAILs block closing the phase, not the "built" of one change. It is the quick self-check; `improve` stays the deep audit with plans, and the Security Reviewer the security sweep.

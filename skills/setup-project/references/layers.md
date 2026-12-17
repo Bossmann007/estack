@@ -11,7 +11,7 @@ Use this when deciding what to write. Prefer repair over duplicate.
 | Hooks | plugin `hooks/cursor-hooks.json` and/or `~/.cursor/hooks.json` + `~/.cursor/hooks/` | sessionStart, failures, track-edits, checkpoint-stop; companions (ai-memory, rtk) preserved by merge-safe `sync-hooks` |
 | User skills | `~/.cursor/skills/` | keep free of kit copies; the plugin ships the kit skills |
 | Kit plugin skills | `~/.cursor/plugins/local/cursor-kit/skills/` | every kit skill under `skills/` (source of truth on desktop) |
-| Plugins | Cursor plugin UI | pstack, cursor-team-kit, continual-learning, this cursor-kit plugin |
+| Plugins | Cursor plugin UI | pstack, cursor-team-kit, continual-learning, this estack plugin |
 
 Global repair (phase 0) only when something above is missing or broken. Do not copy global rules into the target repo.
 

@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `skills/emode/SKILL.md` §2: work that needs more than one PR is cut into vertical slices inside `SPEC.md`, in the shape of pstack's `multi-phase-plan`, under the same single approval; slices run in parallel only with merged dependencies and disjoint files; foggy multi-session work starts in `wayfinder`. Slicing rules adapted from Matt Pocock's `to-tickets` (credited in `NOTICE.md`), which stays out of the kit.
 - The Claude Code plugin is now `estack` (was `cursor-kit`): install `estack` instead of `cursor-kit`, and slashes start with `/estack:`. The marketplace keeps its name, and its `renames` map migrates an enabled `cursor-kit`.
 - `skills/emode/SKILL.md` rewritten in pstack's shape (size table, route table to pstack playbooks and estack skills read by path, principles pointer, overrides that win over pstack), with `skills/emode/worker.md` as the first read of every started agent and a pstack row in `NOTICE.md`; emode stays model-invocable.
 - `scripts/skill-lint.py`: a changed skill whose only diff against the base ref is the frontmatter `disable-model-invocation` line is exempt from the gate (still reported), so flipping the flag no longer forces a rewrite.

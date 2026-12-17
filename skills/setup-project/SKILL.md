@@ -57,7 +57,7 @@ Check, do not duplicate:
 | pstack models | `~/.cursor/rules/pstack-models.mdc` exists | Follow `/setup-pstack` (detect models → confirm → write rule) |
 | Hooks | `~/.cursor/hooks.json` has sessionStart / afterFileEdit / stop | Restore via kit `./scripts/sync-hooks.sh` (**merge-safe** — preserves companions like ai-memory); do not invent a second hook system inside the repo; do not overwrite hooks.json from scratch when companions are present |
 | ai-memory companion | Binary on PATH or `~/Applications/ai-memory/ai-memory`; `curl` `http://127.0.0.1:49374/mcp` → 405; MCP `ai-memory` in `~/.cursor/mcp.json`; hooks.json has kit **and** ai-memory commands | **Repair if broken** by reading `../setup-ai-memory/SKILL.md` (or `scripts/install-ai-memory.sh`). If never installed: depth 1 → one-line note + skip; depth 2 → install/repair in §6c (default recommend yes on this stack). Keep AGENTS/PROJECT/checkpoint authoritative |
-| Plugins | cursor-team-kit, continual-learning, pstack available | If missing, tell user to `/add-plugin` (or install this `cursor-kit` plugin); do not fake plugin install |
+| Plugins | cursor-team-kit, continual-learning, pstack available | If missing, tell user to `/add-plugin` (or install this `estack` plugin); do not fake plugin install |
 
 Summarize what was OK vs repaired in one short block before continuing.
 

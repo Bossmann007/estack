@@ -59,3 +59,9 @@ User approved Phase 7 build. Reference for future sessions.
 
 - token-engine removed from the kit (maintainer, 2026-12-03); handled separately later. Rows above that name it are historical.
 - The removed hook and rule file names stay in the merge and sync scripts (`LEGACY`) only to clean old installs.
+
+## Update 2026-12-15 (safe-merge)
+
+- **Allowlist, not denylist.** `scripts/safe-merge` merges only `estack`, `One` and `bots`, each checked by exact name and by numeric GitHub repo id. A denylist lets a renamed or new repo through and publishes the names it protects. Adding a repo is a PR that adds its name and id.
+- **R1, open: the verify-at log is a record, not proof.** verify-at runs the tested code as the same macOS user that owns the logs, so that code can write a valid log for any sha. This holds until verify-at runs as a separate macOS user or in a VM. The approval files have the same limit: whoever runs safe-merge writes them.
+- **git and gh run from fixed system paths**, without the user's or the system's git config. git gets its credentials from `gh auth git-credential`.

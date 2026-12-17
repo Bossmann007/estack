@@ -12,9 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 class PackagingTests(unittest.TestCase):
     def test_plugin_json_declares_existing_components(self) -> None:
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["name"], "cursor-kit")
+        self.assertEqual(plugin["name"], "estack")
         skills = ROOT / plugin["skills"].lstrip("./")
         self.assertTrue(skills.is_dir(), skills)
+
+    def test_marketplace_lists_the_plugin_and_migrates_its_former_name(self) -> None:
+        plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual([p["name"] for p in market["plugins"]], [plugin["name"]])
+        self.assertEqual(market["renames"], {"cursor-kit": plugin["name"]})
 
     def test_plugin_hooks_json_shape(self) -> None:
         data = json.loads((ROOT / "hooks" / "cursor-hooks.json").read_text(encoding="utf-8"))

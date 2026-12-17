@@ -13,9 +13,10 @@ plugin rename and publication, the blind head-to-head (H2H) against pstack, and 
 over every other line of this SPEC. Superseded or dropped: G1; the rename part of D1; D4a, D5, D9; the
 `estack-personal/` tree in section 3; the overlay rows of 3.1 and 3.2 (those files stay in this repo; skills per 0.1);
 the overlay destinations in 3.3 (`bots.md` and the reverts log path go to `skills/personal/playbooks/`); all of 7.2;
-the paid `evals.yml` block in section 8; section 12 steps 2-6 (O7); O3, O4, O5. Plugin and marketplace keep today's
-names, so `estack@estack` in sections 5, 8 and 12 means today's `cursor-kit` plugin, and parity graders keep matching
-`cursor-kit:<skill>`. Where a later line still says overlay, combined config, H2H or `evals.yml`, read it through 0.1-0.3.
+the paid `evals.yml` block in section 8; section 12 steps 2-6 (O7); O3, O4, O5. The plugin was renamed to
+`estack` after all (Enzo, 2026-12-15); the marketplace stays `bossmann`. So `estack@estack` in sections 5, 8 and 12
+means `estack@bossmann`, and parity graders match `estack:<skill>`. Where a later line still says overlay, combined
+config, H2H or `evals.yml`, read it through 0.1-0.3.
 
 ### 0.1 Where the 15 overlay-bound skills go (all stay in this repo). Dropped (Enzo, 2026-12-05), see 0.4
 

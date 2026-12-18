@@ -12,7 +12,8 @@ line per claim: id, repo, UTC time, globs (tab separated).
 worktree of one repo shares one key (git reports it in the case the file system stores). <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
 /, no empty, . or .. segment, no whitespace, ** only as a whole segment; a trailing / is dropped, as
 scope-guard reads src/ and src alike); two globs overlap unless their literal prefixes (up to the first * ? or [),
-compared case-insensitively after Unicode NFC, differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
+compared case-insensitively after Unicode NFD (decomposed before the cut, so a base letter before a wildcard meets
+its accented forms), differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
 conflict) but never misses a shared path.
 
 The queue file is --queue, else $T3_CLAIM_QUEUE, else $XDG_STATE_HOME/estack/t3-claims.json with
@@ -68,8 +69,9 @@ def check_glob(glob):
 
 
 def prefix(glob):
-    wild = WILD.search(glob)
-    return unicodedata.normalize("NFC", glob[:wild.start()] if wild else glob).casefold()
+    folded = unicodedata.normalize("NFD", unicodedata.normalize("NFD", glob).casefold())
+    wild = WILD.search(folded)
+    return folded[:wild.start()] if wild else folded
 
 
 def overlaps(a, b):
@@ -81,6 +83,7 @@ def repo_key(repo):
     if not os.path.isdir(repo):
         fail(64, f"repo must be a directory in a git checkout: {repo}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
     try:
         r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                            capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)

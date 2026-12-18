@@ -58,6 +58,32 @@ class Claims(unittest.TestCase):
         self.assertEqual(r.returncode, 65, r.stderr)
         self.assertIn("held by t1", r.stderr)
 
+    def test_a_wildcard_after_the_base_letter_meets_the_accented_name(self):
+        for i, (held, asked) in enumerate([("cafe\u0301/x.py", "cafe*/x.py"), ("cafe*/x.py", "caf\u00e9/x.py"),
+                                           ("CAF\u00c9/x.py", "cafe?/x.py")]):
+            with self.subTest(held=held, asked=asked):
+                self.ok("claim", f"a{i}", str(self.repo), held)
+                r = self.run_claim("claim", f"b{i}", str(self.repo), asked)
+                self.assertEqual(r.returncode, 65, r.stdout + r.stderr)
+                self.assertIn(f"held by a{i}", r.stderr)
+                self.ok("release", f"a{i}")
+
+    def test_a_symlinked_lock_is_refused(self):
+        self.queue.parent.mkdir(parents=True)
+        target = self.d / "elsewhere.lock"
+        target.write_text("")
+        Path(f"{self.queue}.lock").symlink_to(target)
+        r = self.run_claim("claim", "t1", str(self.repo), "a.py")
+        self.assertEqual(r.returncode, 66, r.stderr)
+        self.assertFalse(self.queue.exists())
+
+    def test_the_user_git_config_cannot_break_the_repo_key(self):
+        home = self.d / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text("[core\n")
+        self.ok("claim", "t1", str(self.repo), "a.py")
+        self.assertEqual(self.claims()[0]["repo"], os.path.realpath(self.repo / ".git"))
+
     def test_repo_path_case_does_not_split_the_key(self):
         upper = Path(str(self.repo).replace("/repo", "/REPO"))
         if not upper.exists():

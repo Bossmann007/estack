@@ -65,3 +65,10 @@ User approved Phase 7 build. Reference for future sessions.
 - **Allowlist, not denylist.** `scripts/safe-merge` merges only `estack`, `One` and `bots`, each checked by exact name and by numeric GitHub repo id. A denylist lets a renamed or new repo through and publishes the names it protects. Adding a repo is a PR that adds its name and id.
 - **R1, open: the verify-at log is a record, not proof.** verify-at runs the tested code as the same macOS user that owns the logs, so that code can write a valid log for any sha. This holds until verify-at runs as a separate macOS user or in a VM. The approval files have the same limit: whoever runs safe-merge writes them.
 - **git and gh run from fixed system paths**, without the user's or the system's git config. git gets its credentials from `gh auth git-credential`.
+
+## Update 2026-12-18 (factory gates)
+
+- **scope-guard diffs from the merge-base**, not the two-dot `base..head`: the base moves while threads build, and a two-dot diff would blame a branch for every file master changed since it forked.
+- **Gate files need an explicit opt-in.** scope-guard refuses changes to the gate scripts, `.github/` and the contract even when OWNS lists them, because agents have been seen editing the check that blocked them. `--allow-gate-edit` is for a task whose subject is the gate, and it prints a warning.
+- **t3-claim over-refuses.** Two globs conflict unless their literal prefixes differ; that blocks some disjoint pairs (`src/*.py`, `src/*.md`) but never misses a shared path. Repos are keyed by git common dir so worktrees of one repo collide.
+- **approval-receipt is a record, not proof** (same limit as R1): it hashes the text it is given and requires that text to name the sha before it writes an approval file.

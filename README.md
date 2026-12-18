@@ -87,6 +87,14 @@ python -m unittest discover -s ~/Projects/estack/tests
 
 O log do verify-at é um registro, não prova (a record, not proof): até o verify-at rodar como outro usuário do macOS ou numa VM, o código testado pode gravar um log válido para qualquer sha. Decisão em [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## Gates da fábrica: scope-guard, t3-claim, approval-receipt
+
+Três gates determinísticos (sem LLM, sem rede) que rodam antes e em volta do verify-at e do safe-merge. Rode cada um sem argumentos para ver o uso completo.
+
+- `scripts/scope-guard [--allow-gate-edit] <repo> <base> <head> <contract-file>`: gate 1, antes de pedir review. Lê `OWNS:` e `MUST NOT TOUCH:` do contrato (globs separados por vírgula ou um por linha) e recusa, com exit 65 e o nome de cada path, todo path do diff `merge-base(base, head)..head` fora de OWNS ou dentro de MUST NOT TOUCH. Renames contam pelos dois lados e arquivos apagados contam. Os arquivos de gate (`scripts/verify`, `scripts/scope-guard`, `scripts/t3-claim`, `scripts/approval-receipt`, `scripts/safe-merge`, `scripts/verify-at`, `.github/` e o próprio contrato quando ele está no repo) são recusados mesmo listados em OWNS; `--allow-gate-edit` libera só isso, para uma tarefa cujo assunto é o gate, e imprime um aviso. Guarde o contrato fora do diff.
+- `scripts/t3-claim [--queue <file>] claim <id> <repo> <globs...> | release <id> | list`: claims de arquivos para threads paralelas. Recusa (exit 65, nomeia o dono) um glob que pode cair num path de outro claim ativo no mesmo repo; o repo é identificado pelo git common dir, então todas as worktrees de um repo dividem os claims. Fila padrão: `$T3_CLAIM_QUEUE`, senão `${XDG_STATE_HOME:-~/.local/state}/estack/t3-claims.json`. Escrita com flock em `<fila>.lock` e temp + rename; claims não expiram, solte com `release`.
+- `scripts/approval-receipt --ledger <f> --reviewer CR|SR --verdict <WORD> --sha <sha40> --message-id <id> --text-file <f|-> [--approval-file <f>]`: grava um recibo JSON por veredito (reviewer, veredito, sha, id da mensagem, sha256 do texto, hora UTC) no ledger e, com `--approval-file`, escreve a linha exata que o safe-merge lê (`CR APPROVE <sha40>`). Recusa sha que não seja 40 hex minúsculos, veredito diferente de APPROVE para arquivo de aprovação, texto que não cita o sha e arquivo de aprovação existente. O recibo também é um registro, não prova: quem roda o script escolhe o texto.
+
 ## Licença
 
 MIT. Ver [LICENSE](LICENSE).

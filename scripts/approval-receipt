@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""usage: approval-receipt --ledger <file> --reviewer CR|SR --verdict <WORD> --sha <sha40> --message-id <id>
+                        --text-file <file|-> [--approval-file <file>]
+
+Records one reviewer verdict as one JSON line appended to <ledger>: reviewer, verdict, sha, message_id,
+text_sha256 (sha256 of the exact bytes of --text-file, - for stdin) and utc. The line is also printed.
+With --approval-file, it then writes the one line scripts/safe-merge reads: "<reviewer> APPROVE <sha40>" and a
+newline. That needs --verdict APPROVE and a verdict text that contains <sha40>, so an approval of another head
+is refused; an existing approval file is never overwritten.
+
+<sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
+printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
+appended under flock and fsynced before the approval file is created.
+The receipt is a record, not proof: whoever runs this script chooses the text it hashes.
+
+Exits 0 ok, 64 bad arguments, 65 refused (not APPROVE, sha not in the text, approval file exists),
+66 cannot read the text or write the ledger or the approval file.
+"""
+import argparse
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+
+SHA = re.compile(r"[0-9a-f]{40}")
+VERDICT = re.compile(r"[A-Z_]{2,32}")
+MESSAGE_ID = re.compile(r"[\x21-\x7e]{1,256}")
+
+
+def fail(code, msg):
+    print(f"approval-receipt: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        print(__doc__, file=sys.stderr, end="")
+        fail(64, message)
+
+
+def parse(argv):
+    p = Parser(add_help=False, allow_abbrev=False, usage=argparse.SUPPRESS)
+    for name in ("--ledger", "--reviewer", "--verdict", "--sha", "--message-id", "--text-file"):
+        p.add_argument(name, required=True)
+    p.add_argument("--approval-file")
+    a = p.parse_args(argv)
+    if a.reviewer not in ("CR", "SR"):
+        fail(64, f"--reviewer must be CR or SR, got {a.reviewer!r}")
+    if not VERDICT.fullmatch(a.verdict):
+        fail(64, f"--verdict must be 2-32 of A-Z and _, got {a.verdict!r}")
+    if not SHA.fullmatch(a.sha):
+        fail(64, f"--sha must be 40 lowercase hex characters, got {a.sha!r}")
+    if not MESSAGE_ID.fullmatch(a.message_id):
+        fail(64, f"--message-id must be 1-256 printable ASCII characters without spaces, got {a.message_id!r}")
+    if not a.ledger or a.approval_file == "":
+        fail(64, "--ledger and --approval-file must not be empty")
+    return a
+
+
+def read_text(path):
+    try:
+        if path == "-":
+            return sys.stdin.buffer.read()
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError as e:
+        fail(66, f"cannot read the verdict text {path}: {e}")
+
+
+def append(ledger, line):
+    folder = os.path.dirname(os.path.abspath(ledger))
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        fd = os.open(ledger, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            data = (line + "\n").encode()
+            if os.write(fd, data) != len(data):
+                fail(66, f"short write to {ledger}")
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as e:
+        fail(66, f"cannot append to the ledger {ledger}: {e}")
+
+
+def write_new(path, content):
+    folder = os.path.dirname(os.path.abspath(path))
+    try:
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".approval.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            os.link(tmp, path)
+        finally:
+            os.unlink(tmp)
+    except FileExistsError:
+        fail(65, f"approval file {path} already exists; it is never overwritten")
+    except OSError as e:
+        fail(66, f"cannot write the approval file {path}: {e}")
+
+
+def main(argv):
+    a = parse(argv)
+    text = read_text(a.text_file)
+    approval = None
+    if a.approval_file is not None:
+        if a.verdict != "APPROVE":
+            fail(65, f"an approval file needs --verdict APPROVE, got {a.verdict}")
+        if a.sha.encode() not in text:
+            fail(65, f"the verdict text does not contain {a.sha}; it may approve another head")
+        if os.path.lexists(a.approval_file):
+            fail(65, f"approval file {a.approval_file} already exists; it is never overwritten")
+        approval = f"{a.reviewer} APPROVE {a.sha}\n".encode()
+    receipt = {
+        "reviewer": a.reviewer,
+        "verdict": a.verdict,
+        "sha": a.sha,
+        "message_id": a.message_id,
+        "text_sha256": hashlib.sha256(text).hexdigest(),
+        "utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    line = json.dumps(receipt, separators=(",", ":"))
+    append(a.ledger, line)
+    print(line)
+    if approval is not None:
+        write_new(a.approval_file, approval)
+        print(f"approval-receipt: wrote {a.approval_file}: {approval.decode().strip()}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

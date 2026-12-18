@@ -37,7 +37,7 @@ class ScopeGuard(unittest.TestCase):
     def stage_raw(self, name, text):
         blob = subprocess.run([*GIT, "hash-object", "-w", "--stdin"], cwd=self.repo, input=text, capture_output=True,
                               text=True).stdout.strip()
-        self.git("update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+        self.git("-c", "core.precomposeunicode=false", "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
 
     def commit(self, msg):
         self.git("add", "-A")
@@ -320,18 +320,17 @@ class ScopeGuard(unittest.TestCase):
         (self.repo / "docs").symlink_to(real)
         self.refused(self.guard(contract=self.repo / "docs/contract.md"), "contract differs from its copy")
 
-    def write_grafts(self, git_dir):
-        base, head = self.sha("main"), self.sha("HEAD")
+    def graft_base_onto(self, git_dir, hidden):
         info = Path(git_dir) / "info"
         info.mkdir(exist_ok=True)
-        (info / "grafts").write_text(f"{head} {base}\n{base}\n")
+        (info / "grafts").write_text(f"{self.sha('main')} {hidden}\n")
 
     def test_grafts_cannot_hide_a_commit(self):
         self.write({"scripts/verify": "exit 0\n"})
-        self.commit("neuter verify")
+        bad = self.commit("neuter verify")
         self.write({"src/a.py": "a2\n"})
         self.commit("innocent")
-        self.write_grafts(self.repo / ".git")
+        self.graft_base_onto(self.repo / ".git", bad)
         self.refused(self.guard(), "refused: scripts/verify")
 
     def test_grafts_written_from_a_worktree_cannot_hide_a_commit(self):
@@ -343,8 +342,7 @@ class ScopeGuard(unittest.TestCase):
         self.git("-C", str(wt), "commit", "-q", "-am", "innocent")
         common = self.git("-C", str(wt), "rev-parse", "--path-format=absolute", "--git-common-dir")
         head = self.git("-C", str(wt), "rev-parse", "HEAD")
-        self.write_grafts(common)
-        (Path(common) / "info/grafts").write_text(f"{head} {self.sha('main')}\n")
+        self.graft_base_onto(common, self.git("-C", str(wt), "rev-parse", "HEAD~1"))
         self.refused(self.guard(head=head), "refused: scripts/verify")
         self.refused(self.guard(head=head, repo=wt), "refused: scripts/verify")
 
@@ -379,7 +377,9 @@ class ScopeGuard(unittest.TestCase):
     def test_must_not_touch_matches_other_unicode_forms(self):
         self.contract.write_text("OWNS: **\nMUST NOT TOUCH: caf\u00e9/\n")
         self.stage_raw("cafe\u0301/x.py", "x\n")
-        self.git("commit", "-q", "-m", "nfd")
+        self.git("-c", "core.precomposeunicode=false", "commit", "-q", "-m", "nfd")
+        names = self.git("-c", "core.precomposeunicode=false", "-c", "core.quotepath=off", "ls-files")
+        self.assertIn("cafe\u0301/x.py", names)
         self.refused(self.guard(), "in MUST NOT TOUCH (caf\u00e9/)")
 
     def test_every_gate_file_is_refused(self):

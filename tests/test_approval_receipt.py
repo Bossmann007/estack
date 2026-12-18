@@ -118,6 +118,47 @@ class Receipt(unittest.TestCase):
                 self.refused_text(f"APPROVE {SHA}\n{later}\n", "approves another id")
         self.assertEqual(receipt(self.d, text=f"APPROVE {SHA}\nAPPROVE {SHA}\n").returncode, 0)
 
+    def test_approve_without_an_approval_file_gets_the_same_text_checks(self):
+        for text in [f"CHANGES NEEDED {OTHER}\nREJECT\n", f"APPROVE {SHA}\nCHANGES NEEDED\n", f"APPROVE {SHA}\nAPPROVE {OTHER}\n"]:
+            with self.subTest(text):
+                r = receipt(self.d, text=text, approval=False)
+                self.assertEqual(r.returncode, 65, r.stderr)
+                self.assertFalse(self.ledger.exists())
+        self.assertEqual(receipt(self.d, text=f"CHANGES NEEDED {SHA}\n", approval=False, verdict="CHANGES_NEEDED").returncode, 0)
+
+    def test_a_short_form_of_the_approved_sha_is_the_same_id(self):
+        r = receipt(self.d, text=f"APPROVE {SHA}\nI APPROVE {SHA[:7]} and approve: {SHA[:12].upper()}\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_carriage_return_does_not_end_the_first_line(self):
+        self.refused_text(f"APPROVE {SHA}\rNOT APPROVED\n", "must start with the line")
+        self.assertEqual(receipt(self.d, text=f"APPROVE {SHA}\r\nLooks good.\r\n").returncode, 0)
+
+    def test_blind_review_spellings_of_asking_for_changes(self):
+        for later in ["NEEDS CHANGES", "CHANGE REQUESTED", "**CHANGES** **NEEDED**", "Verdict: BLOCKED", "DO NOT MERGE",
+                      f"NOT APPROVE {SHA}", "NOT approved", "Status: failed", "Status - blocked", "Status\uff1a blocked",
+                      "CHANGES NEE\u200bDED", "CHANGES\u200bNEEDED", "CH\u0410NGES NEEDED", "R\u0395JECT", "CHANGES\tNEEDED",
+                      "CHANGES\nNEEDED", "changes required", "Verdict: ISSUES"]:
+            with self.subTest(later):
+                self.refused_text(f"APPROVE {SHA}\n{later}\n", "asks for changes")
+
+    def test_the_word_issues_in_prose_is_not_a_refusal(self):
+        for later in ["ISSUES", "No issues found; nothing blocked the merge.", "The status of the change is fine."]:
+            with self.subTest(later):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                self.assertEqual(receipt(tmp.name, text=f"APPROVE {SHA}\n{later}\n").returncode, 0)
+
+    def test_a_symlinked_ledger_is_refused(self):
+        target = self.d / "elsewhere.jsonl"
+        target.write_text("")
+        self.ledger.parent.mkdir(parents=True)
+        self.ledger.symlink_to(target)
+        r = receipt(self.d)
+        self.assertEqual(r.returncode, 66, r.stderr)
+        self.assertEqual(target.read_text(), "")
+        self.assertFalse((self.d / "cr.txt").exists())
+
     def test_a_failed_ledger_append_removes_the_approval_file(self):
         text = self.d / "verdict.txt"
         text.write_text(TEXT)
@@ -166,7 +207,7 @@ class Receipt(unittest.TestCase):
     def test_missing_approval_dir_writes_no_receipt(self):
         r = receipt(self.d, "--approval-file", str(self.d / "missing/cr.txt"), approval=False)
         self.assertEqual(r.returncode, 66, r.stderr)
-        self.assertEqual(self.lines(), [])
+        self.assertFalse(self.ledger.exists(), "a refused run left an empty ledger behind")
 
     def test_a_held_ledger_lock_makes_a_run_wait(self):
         self.ledger.parent.mkdir(parents=True)

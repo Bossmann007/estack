@@ -1,6 +1,6 @@
 """scripts/scope-guard: refuses every path of merge-base(base, head)..head outside OWNS, inside MUST NOT TOUCH, or on a
 gate file without --allow-gate-edit, naming each one; both sides of a rename and deleted files count."""
-import os, subprocess, tempfile, unittest
+import os, re, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,10 +44,15 @@ class ScopeGuard(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
-    def guard(self, *extra, contract=None, base="main", head="HEAD"):
-        return subprocess.run([str(SCRIPT), *extra, str(self.repo), base, head, str(contract or self.contract)],
-                              capture_output=True, text=True, env={k: v for k, v in os.environ.items()
-                                                                   if not k.startswith("GIT_")})
+    def sha(self, rev):
+        r = subprocess.run([*GIT, "rev-parse", "--verify", "--quiet", rev + "^{commit}"], cwd=self.repo,
+                           capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else rev
+
+    def guard(self, *extra, contract=None, base="main", head="HEAD", repo=None, env=None):
+        args = [str(repo or self.repo), self.sha(base), self.sha(head), str(contract or self.contract)]
+        return subprocess.run([str(SCRIPT), *extra, *args], capture_output=True, text=True,
+                              env=env or {k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
 
     def refused(self, r, *needles):
         self.assertEqual(r.returncode, 65, r.stdout + r.stderr)
@@ -65,7 +70,7 @@ class ScopeGuard(unittest.TestCase):
         self.write({"src/a.py": "a2\n", "docs/other.md": "o2\n", "README.md": "r2\n"})
         self.commit("out")
         r = self.guard()
-        self.refused(r, "refused: docs/other.md: outside OWNS", "refused: README.md: outside OWNS", "2 of 3 paths")
+        self.refused(r, "refused: docs/other.md: outside OWNS", "refused: README.md: outside OWNS", "2 refused; 3 paths")
         self.assertNotIn("src/a.py", r.stderr.replace(" in ", " "))
 
     def test_path_in_must_not_touch_is_refused_even_when_owned(self):
@@ -147,12 +152,47 @@ class ScopeGuard(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("CONTRACT.md (working copy differs", r.stderr)
 
+    def widened_tracked_contract(self):
+        (self.repo / "docs").mkdir(exist_ok=True)
+        contract = self.repo / "docs/contract.md"
+        contract.write_text("OWNS: src/\nMUST NOT TOUCH: nothing/here\n")
+        self.git("checkout", "-q", "main")
+        self.commit("contract on base")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main")
+        self.write({"lib/x.py": "x\n"})
+        self.commit("lib")
+        contract.write_text("OWNS: src/, lib/\nMUST NOT TOUCH: nothing/here\n")
+        return contract
+
+    def test_miscased_contract_path_is_still_pinned(self):
+        self.widened_tracked_contract()
+        miscased = self.repo / "DOCS/Contract.md"
+        if not miscased.exists():
+            self.skipTest("case-sensitive file system")
+        self.refused(self.guard(contract=miscased), "contract differs from its copy")
+
+    def test_miscased_repo_dir_still_pins_the_contract(self):
+        self.widened_tracked_contract()
+        repo = Path(str(self.repo).replace("/repo", "/REPO"))
+        if not repo.exists():
+            self.skipTest("case-sensitive file system")
+        self.refused(self.guard(contract=repo / "docs/contract.md"), "contract differs from its copy")
+        self.refused(self.guard(repo=repo, contract=self.repo / "docs/contract.md"), "contract differs from its copy")
+
+    def test_checks_that_verify_runs_are_gate_files(self):
+        self.contract.write_text("OWNS: scripts/\nMUST NOT TOUCH: nothing/here\n")
+        names = ["secret-scan.sh", "skill-lint.py", "text-lint.py", "no-new-comments.py", "validate-docs.py"]
+        self.write({f"scripts/{n}": "exit 0\n" for n in names})
+        self.commit("neuter checks")
+        self.refused(self.guard(), *[f"refused: scripts/{n}: gate file" for n in names])
+
     def test_unrelated_histories_have_no_merge_base(self):
         self.git("checkout", "-q", "--orphan", "lone")
         self.commit("lone")
         r = self.guard(head="lone")
         self.assertEqual(r.returncode, 64, r.stderr)
-        self.assertIn("no merge base", r.stderr)
+        self.assertIn("exactly one merge base, found 0", r.stderr)
 
     def test_base_that_moved_ahead_does_not_blame_this_branch(self):
         self.write({"src/a.py": "a2\n"})
@@ -177,7 +217,7 @@ class ScopeGuard(unittest.TestCase):
         self.write({"src/x/y.py": "y\n", "README.md": "r2\n"})
         self.commit("bold")
         r = self.guard()
-        self.refused(r, "refused: README.md: outside OWNS", "1 of 2 paths")
+        self.refused(r, "refused: README.md: outside OWNS", "1 refused; 2 paths")
 
     def test_repo_config_cannot_hide_a_submodule_or_narrow_the_diff(self):
         sub = self.d / "sub"
@@ -197,9 +237,9 @@ class ScopeGuard(unittest.TestCase):
         self.git("config", "diff.relative", "true")
         r = self.guard()
         self.refused(r, "refused: vendor/sub: outside OWNS")
-        r = subprocess.run([str(SCRIPT), str(self.repo / "src"), "main", "HEAD", str(self.contract)],
-                           capture_output=True, text=True)
-        self.refused(r, "refused: vendor/sub: outside OWNS")
+        r = self.guard(repo=self.repo / "src")
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn("must be the top of the checkout", r.stderr)
 
     def test_character_classes_never_match_a_slash(self):
         self.contract.write_text("OWNS: src[!x]a.py, src/[+-0]b.py\nMUST NOT TOUCH: nothing/here\n")
@@ -215,7 +255,9 @@ class ScopeGuard(unittest.TestCase):
 
     def test_bad_contracts_fail_closed(self):
         cases = {"no owns": "MUST NOT TOUCH: x\n", "no deny": "OWNS: src/**\n",
-                 "empty owns": "OWNS:\n\nsrc/**\nMUST NOT TOUCH: x\n",
+                 "empty owns": "OWNS:\nMUST NOT TOUCH: x\n",
+                 "bullet before header": "- src/**\nOWNS: src/**\nMUST NOT TOUCH: x\n",
+                 "double star in a segment": "OWNS: src/a**/b.py\nMUST NOT TOUCH: x\n",
                  "prose": "OWNS: their tests under the test folder\nMUST NOT TOUCH: x\n",
                  "absolute": "OWNS: /etc/passwd\nMUST NOT TOUCH: x\n", "dotdot": "OWNS: ../other\nMUST NOT TOUCH: x\n",
                  "double slash": "OWNS: src/**\nMUST NOT TOUCH: src//locked\n",
@@ -233,11 +275,142 @@ class ScopeGuard(unittest.TestCase):
         self.assertIn("usage: scope-guard", r.stderr)
         r = self.guard(head="--output=/tmp/x")
         self.assertEqual(r.returncode, 64)
-        for head in ["no-such-ref", "HEAD:src", "a" * 40]:
+        for head in ["no-such-ref", "HEAD:src", "main", "HEAD", self.sha("HEAD").upper()]:
             with self.subTest(head):
-                r = self.guard(head=head)
+                r = subprocess.run([str(SCRIPT), str(self.repo), self.sha("main"), head, str(self.contract)],
+                                   capture_output=True, text=True)
                 self.assertEqual(r.returncode, 64, r.stderr)
-                self.assertIn(f"{head!r} is not a commit", r.stderr)
+                self.assertIn("must be a 40-hex commit id", r.stderr)
+        r = self.guard(head="a" * 40)
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn(f"{'a' * 40} is not a commit", r.stderr)
+
+    def test_star_and_double_star_stay_in_their_segments(self):
+        cases = {"src/*": ["src/deep/b.py"], "*": ["src/a.py"], "src/**/b.py": ["src/xb.py"]}
+        self.write({"src/deep/b.py": "b\n", "src/xb.py": "x\n", "src/a.py": "a2\n"})
+        self.commit("paths")
+        for glob, outside in cases.items():
+            with self.subTest(glob):
+                self.contract.write_text(f"OWNS: {glob}\nMUST NOT TOUCH: nothing/here\n")
+                r = self.guard()
+                for path in outside:
+                    self.assertIn(f"refused: {path}: outside OWNS", r.stderr)
+        self.contract.write_text("OWNS: src/**/b.py, src/xb.py, src/a.py\nMUST NOT TOUCH: nothing/here\n")
+        self.assertEqual(self.guard().returncode, 0)
+
+    def test_blank_lines_and_colon_bullets_do_not_end_must_not_touch(self):
+        self.contract.write_text("OWNS: **\nMUST NOT TOUCH:\n- other.txt\n\n- FOO:bar\n- secret.txt\n")
+        self.write({"secret.txt": "s\n"})
+        self.commit("secret")
+        self.refused(self.guard(), "refused: secret.txt: in MUST NOT TOUCH (secret.txt)")
+
+    def test_symlinked_contract_is_refused(self):
+        outside = self.d / "wide.txt"
+        outside.write_text("OWNS: **\nMUST NOT TOUCH: nothing/here\n")
+        link = self.repo / "CONTRACT.md"
+        link.symlink_to(outside)
+        r = self.guard(contract=link)
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn("symlink", r.stderr)
+
+    def test_contract_under_a_symlinked_dir_is_still_pinned(self):
+        self.widened_tracked_contract()
+        real = self.d / "elsewhere"
+        shutil.move(str(self.repo / "docs"), str(real))
+        (self.repo / "docs").symlink_to(real)
+        self.refused(self.guard(contract=self.repo / "docs/contract.md"), "contract differs from its copy")
+
+    def write_grafts(self, git_dir):
+        base, head = self.sha("main"), self.sha("HEAD")
+        info = Path(git_dir) / "info"
+        info.mkdir(exist_ok=True)
+        (info / "grafts").write_text(f"{head} {base}\n{base}\n")
+
+    def test_grafts_cannot_hide_a_commit(self):
+        self.write({"scripts/verify": "exit 0\n"})
+        self.commit("neuter verify")
+        self.write({"src/a.py": "a2\n"})
+        self.commit("innocent")
+        self.write_grafts(self.repo / ".git")
+        self.refused(self.guard(), "refused: scripts/verify")
+
+    def test_grafts_written_from_a_worktree_cannot_hide_a_commit(self):
+        wt = self.d / "wt"
+        self.git("worktree", "add", "-q", "-b", "thread", str(wt))
+        self.git("-C", str(wt), "rm", "-q", "scripts/verify")
+        self.git("-C", str(wt), "commit", "-q", "-m", "drop verify")
+        (wt / "src/a.py").write_text("a3\n")
+        self.git("-C", str(wt), "commit", "-q", "-am", "innocent")
+        common = self.git("-C", str(wt), "rev-parse", "--path-format=absolute", "--git-common-dir")
+        head = self.git("-C", str(wt), "rev-parse", "HEAD")
+        self.write_grafts(common)
+        (Path(common) / "info/grafts").write_text(f"{head} {self.sha('main')}\n")
+        self.refused(self.guard(head=head), "refused: scripts/verify")
+        self.refused(self.guard(head=head, repo=wt), "refused: scripts/verify")
+
+    def test_replace_refs_cannot_swap_the_head(self):
+        self.write({"scripts/verify": "exit 0\n"})
+        bad = self.commit("neuter verify")
+        self.git("checkout", "-q", "-b", "clean", "main")
+        self.write({"src/a.py": "a2\n"})
+        good = self.commit("innocent")
+        self.git("replace", bad, good)
+        self.refused(self.guard(head=bad), "refused: scripts/verify")
+
+    def test_core_worktree_is_refused(self):
+        self.git("config", "core.worktree", str(self.repo / "docs"))
+        r = self.guard()
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn("core.worktree", r.stderr)
+
+    def test_criss_cross_history_is_refused(self):
+        self.write({"src/a.py": "w1\n"})
+        w1 = self.commit("w1")
+        self.git("checkout", "-q", "main")
+        self.write({"src/b.py": "m1\n"})
+        m1 = self.commit("m1")
+        self.git("merge", "-q", "--no-edit", w1)
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-edit", m1)
+        r = self.guard()
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn("exactly one merge base, found 2", r.stderr)
+
+    def test_must_not_touch_matches_other_unicode_forms(self):
+        self.contract.write_text("OWNS: **\nMUST NOT TOUCH: caf\u00e9/\n")
+        self.stage_raw("cafe\u0301/x.py", "x\n")
+        self.git("commit", "-q", "-m", "nfd")
+        self.refused(self.guard(), "in MUST NOT TOUCH (caf\u00e9/)")
+
+    def test_every_gate_file_is_refused(self):
+        gates = ["scripts/verify", "scripts/scope-guard", "scripts/t3-claim", "scripts/approval-receipt",
+                 "scripts/safe-merge", "scripts/verify-at", "scripts/secret-scan.sh", "scripts/skill-lint.py",
+                 "scripts/text-lint.py", "scripts/no-new-comments.py", "scripts/validate-docs.py", ".gitleaks.toml",
+                 ".gitleaksignore", ".github/workflows/ci.yml"]
+        self.contract.write_text("OWNS: **\nMUST NOT TOUCH: nothing/here\n")
+        self.write({g: "changed\n" for g in gates})
+        self.commit("all gates")
+        r = self.guard()
+        self.refused(r, *[f"refused: {g}: gate file" for g in gates])
+
+    def test_every_repo_path_that_verify_and_ci_run_is_a_gate(self):
+        text = SCRIPT.read_text()
+        gates = text[text.index("GATES = ["):text.index("]", text.index("GATES = ["))]
+        runner_text = (ROOT / "scripts/verify").read_text() + "".join(
+            p.read_text() for p in (ROOT / ".github/workflows").glob("*.yml"))
+        run = set(re.findall(r"(?<![\w/.-])(?:\./)?(scripts/[\w.-]+)", runner_text))
+        self.assertTrue(run)
+        for path in sorted(run):
+            self.assertIn(f'"{path}"', gates, f"{path} runs in verify or CI but is not in GATES")
+        for name in (".gitleaks.toml", ".gitleaksignore", ".github/"):
+            self.assertIn(f'"{name}"', gates)
+
+    def test_git_environment_of_the_caller_is_ignored(self):
+        self.write({"src/a.py": "a2\n"})
+        self.commit("ok")
+        env = {**os.environ, "GIT_DIR": str(self.d / "nowhere"), "GIT_INDEX_FILE": str(self.d / "nowhere/index")}
+        r = self.guard(env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_star_does_not_cross_a_slash(self):
         self.contract.write_text("OWNS: src/*.py\nMUST NOT TOUCH: nothing/here\n")

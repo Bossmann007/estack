@@ -67,6 +67,18 @@ class Claims(unittest.TestCase):
         self.assertEqual(r.returncode, 65, r.stderr)
         self.assertIn("held by t1", r.stderr)
 
+    def test_globs_are_normalised_like_scope_guard(self):
+        self.ok("claim", "t1", str(self.repo), "src//")
+        self.assertEqual(self.claims()[0]["globs"], ["src"])
+        r = self.run_claim("claim", "t2", str(self.repo), "src/a.py")
+        self.assertEqual(r.returncode, 65, r.stderr)
+        self.assertEqual(self.run_claim("claim", "t3", str(self.repo), "src/a**/b.py").returncode, 64)
+
+    def test_git_environment_of_the_caller_is_ignored(self):
+        env = {**self.env, "GIT_DIR": str(self.d / "nowhere")}
+        self.ok("claim", "t1", str(self.repo), "a.py", env=env)
+        self.assertEqual(self.claims()[0]["repo"], os.path.realpath(self.repo / ".git"))
+
     def test_disjoint_claims_and_other_repos_pass(self):
         self.ok("claim", "t1", str(self.repo), "src/a/**")
         self.ok("claim", "t2", str(self.repo), "src/b/**", "docs/*.md")

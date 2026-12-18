@@ -1,6 +1,6 @@
 """scripts/approval-receipt: appends one JSON receipt per verdict and writes the exact approval line scripts/safe-merge
 accepts, only for APPROVE of a 40-hex lowercase sha that the verdict text names; every refusal writes nothing."""
-import hashlib, json, os, subprocess, tempfile, unittest
+import fcntl, hashlib, json, os, subprocess, tempfile, time, unittest
 from pathlib import Path
 
 import test_safe_merge as sm
@@ -8,7 +8,8 @@ import test_safe_merge as sm
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/approval-receipt"
 SHA = sm.SHA
-TEXT = f"Reviewed head {SHA}. No findings. APPROVE\n"
+TEXT = f"\n  APPROVE {SHA}  \nReviewed the head. No findings.\n"
+OTHER = "1" * 40
 
 
 def receipt(d, *extra, sha=SHA, verdict="APPROVE", reviewer="CR", text=TEXT, approval=True, message_id="msg-1"):
@@ -66,17 +67,81 @@ class Receipt(unittest.TestCase):
         self.assertFalse(self.ledger.exists())
         self.assertFalse((self.d / "cr.txt").exists())
 
-    def test_approval_file_needs_the_sha_in_the_text(self):
-        r = receipt(self.d, text=f"Reviewed head {'b2' * 20}. APPROVE\n")
+    def refused_text(self, text, reason):
+        r = receipt(self.d, text=text)
         self.assertEqual(r.returncode, 65, r.stderr)
-        self.assertIn("does not contain", r.stderr)
+        self.assertIn(reason, r.stderr)
         self.assertFalse(self.ledger.exists())
+        self.assertFalse((self.d / "cr.txt").exists())
 
-    def test_approval_file_needs_the_word_approve_in_the_text(self):
-        r = receipt(self.d, text=f"REQUEST_CHANGES on {SHA}\n")
-        self.assertEqual(r.returncode, 65, r.stderr)
-        self.assertIn("word APPROVE", r.stderr)
-        self.assertFalse(self.ledger.exists())
+    def test_first_line_approves_another_sha(self):
+        self.refused_text(f"APPROVE {OTHER}\nbase was {SHA}\n", "must start with the line")
+
+    def test_changes_needed_that_mentions_approve_later(self):
+        self.refused_text(f"CHANGES NEEDED {SHA}\nfix the lock, then I can APPROVE\n", "must start with the line")
+
+    def test_request_changes_quoting_the_format_line(self):
+        self.refused_text(f"REQUEST CHANGES {SHA}\nformat: first line APPROVE {SHA} or CHANGES NEEDED {SHA}\n",
+                          "must start with the line")
+
+    def test_sha_followed_by_more_hex(self):
+        self.refused_text(f"APPROVE {SHA}abc\n", "must start with the line")
+        self.refused_text(f"APPROVE f{SHA}\n", "must start with the line")
+
+    def test_changes_needed_verdict_run_with_verdict_approve(self):
+        self.refused_text(f"CHANGES NEEDED {SHA}\n1. BLOCKER: the receipt trusts the text\n", "must start with the line")
+
+    def test_security_reviewer_cases(self):
+        cases = [f"CHANGES NEEDED {SHA}\nI cannot APPROVE this head\n", f"APPROVE {OTHER}\nCHANGES NEEDED {SHA}\n",
+                 f"> APPROVE {SHA}\nStatus: blocked\n", f"NOT APPROVE {SHA}\n",
+                 f"CHANGES NEEDED {SHA}\nThe PR body says:\n> APPROVE {SHA}\n",
+                 f"REQUEST_CHANGES {SHA}\nblocking: 1. fix before I APPROVE\n"]
+        for text in cases:
+            with self.subTest(text):
+                self.refused_text(text, "must start with the line")
+
+    def test_status_blocked_after_an_approve_line_is_refused(self):
+        for status in ["Status: blocked", "status:partial"]:
+            with self.subTest(status):
+                self.refused_text(f"APPROVE {SHA}\n{status}\n", "asks for changes")
+
+    def test_concurrent_runs_for_one_approval_file_leave_one_receipt(self):
+        text = self.d / "verdict.txt"
+        text.write_text(TEXT)
+        args = ["--ledger", str(self.ledger), "--reviewer", "CR", "--verdict", "APPROVE", "--sha", SHA,
+                "--message-id", "m", "--text-file", str(text), "--approval-file", str(self.d / "cr.txt")]
+        procs = [subprocess.Popen([str(SCRIPT), *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                 for _ in range(12)]
+        codes = sorted(p.wait() for p in procs)
+        self.assertEqual(codes, [0] + [65] * 11)
+        self.assertEqual(len(self.lines()), 1)
+        self.assertEqual((self.d / "cr.txt").read_text(), f"CR APPROVE {SHA}\n")
+
+    def test_missing_approval_dir_writes_no_receipt(self):
+        r = receipt(self.d, "--approval-file", str(self.d / "missing/cr.txt"), approval=False)
+        self.assertEqual(r.returncode, 66, r.stderr)
+        self.assertEqual(self.lines(), [])
+
+    def test_a_held_ledger_lock_makes_a_run_wait(self):
+        self.ledger.parent.mkdir(parents=True)
+        text = self.d / "verdict.txt"
+        text.write_text(TEXT)
+        with open(self.ledger, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            p = subprocess.Popen([str(SCRIPT), "--ledger", str(self.ledger), "--reviewer", "CR", "--verdict",
+                                  "APPROVE", "--sha", SHA, "--message-id", "m", "--text-file", str(text),
+                                  "--approval-file", str(self.d / "cr.txt")],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(1.0)
+            self.assertIsNone(p.poll(), "the run finished while another process held the ledger lock")
+            self.assertFalse((self.d / "cr.txt").exists())
+        self.assertEqual(p.wait(timeout=10), 0)
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_approve_first_line_but_changes_asked_later(self):
+        for later in ["CHANGES NEEDED", "request changes", "REQUEST_CHANGES", "Changes  Needed"]:
+            with self.subTest(later):
+                self.refused_text(f"APPROVE {SHA}\nactually {later} on the lock\n", "asks for changes")
 
     def test_existing_approval_file_is_never_overwritten(self):
         (self.d / "cr.txt").write_text("old\n")

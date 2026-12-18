@@ -10,7 +10,8 @@ line per claim: id, repo, UTC time, globs (tab separated).
 
 <repo> is a directory inside a git checkout. It is keyed by the real path of its git common dir, so every
 worktree of one repo shares one key (git reports it in the case the file system stores). <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
-/, no empty, . or .. segment, no whitespace); two globs overlap unless their literal prefixes (up to the first * ? or [),
+/, no empty, . or .. segment, no whitespace, ** only as a whole segment; a trailing / is dropped, as
+scope-guard reads src/ and src alike); two globs overlap unless their literal prefixes (up to the first * ? or [),
 compared case-insensitively after Unicode NFC, differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
 conflict) but never misses a shared path.
 
@@ -60,9 +61,10 @@ def check_glob(glob):
     while glob.startswith("./"):
         glob = glob[2:]
     segments = glob.rstrip("/").split("/")
-    if not glob or BAD_GLOB.search(glob) or glob.startswith("/") or any(s in ("", ".", "..") for s in segments):
+    if (not glob or BAD_GLOB.search(glob) or glob.startswith("/")
+            or any(s in ("", ".", "..") or ("**" in s and s != "**") for s in segments)):
         fail(64, f"not a repo-relative glob: {glob!r}")
-    return glob
+    return glob.rstrip("/")
 
 
 def prefix(glob):

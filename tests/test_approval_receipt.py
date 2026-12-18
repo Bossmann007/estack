@@ -138,7 +138,7 @@ class Receipt(unittest.TestCase):
         for later in ["NEEDS CHANGES", "CHANGE REQUESTED", "**CHANGES** **NEEDED**", "Verdict: BLOCKED", "DO NOT MERGE",
                       f"NOT APPROVE {SHA}", "NOT approved", "Status: failed", "Status - blocked", "Status\uff1a blocked",
                       "CHANGES NEE\u200bDED", "CHANGES\u200bNEEDED", "CH\u0410NGES NEEDED", "R\u0395JECT", "CHANGES\tNEEDED",
-                      "CHANGES\nNEEDED", "changes required", "Verdict: ISSUES"]:
+                      "CHANGES\nNEEDED", "changes required", "Verdict: ISSUES", "I cannot approve this head."]:
             with self.subTest(later):
                 self.refused_text(f"APPROVE {SHA}\n{later}\n", "asks for changes")
 

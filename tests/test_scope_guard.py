@@ -457,6 +457,37 @@ class ScopeGuard(unittest.TestCase):
         self.refused(self.guard(contract=self.repo / "docs/contract.md"),
                      "refused: docs/contract.md: contract differs from its copy")
 
+    def test_contract_added_to_base_after_the_head_forked_is_still_pinned(self):
+        fork = self.sha("main")
+        self.git("checkout", "-q", "main")
+        self.write({"docs/contract.md": "OWNS: src/\nMUST NOT TOUCH: nothing/here\n"})
+        self.commit("contract on base")
+        self.git("checkout", "-q", "-b", "early", fork)
+        self.write({"README.md": "r2\n"})
+        self.commit("readme")
+        contract = self.repo / "docs/contract.md"
+        contract.write_text("OWNS: **\nMUST NOT TOUCH: nothing/here\n")
+        self.refused(self.guard(contract=contract),
+                     f"refused: docs/contract.md: contract differs from its copy at {self.sha('main')}")
+        contract.write_text("OWNS: src/\nMUST NOT TOUCH: nothing/here\n")
+        self.refused(self.guard(contract=contract), "refused: README.md: outside OWNS", "1 refused; 1 paths")
+
+    def test_a_tracked_contract_name_that_is_not_a_file_fails_closed(self):
+        self.git("checkout", "-q", "main")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.sha('main')},CONTRACT.md")
+        self.git("commit", "-q", "-m", "a gitlink where the contract goes")
+        self.git("checkout", "-q", "-f", "work")
+        self.git("merge", "-q", "main")
+        self.write({"README.md": "r2\n"})
+        self.git("commit", "-q", "-m", "readme", "README.md")
+        contract = self.repo / "CONTRACT.md"
+        if contract.is_dir():
+            contract.rmdir()
+        contract.write_text("OWNS: **\nMUST NOT TOUCH: nothing/here\n")
+        r = self.guard(contract=contract)
+        self.assertEqual(r.returncode, 69, r.stdout + r.stderr)
+        self.assertIn("cat-file", r.stderr)
+
     def test_two_tracked_contracts_that_differ_only_by_case_are_refused(self):
         self.git("checkout", "-q", "main")
         self.stage_raw("CONTRACT.md", "OWNS: **\nMUST NOT TOUCH: nothing/here\n")

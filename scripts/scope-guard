@@ -43,9 +43,10 @@ gates and checks (tests/test_scope_guard.py and the like), the gitleaks config (
 .gitleaksignore), .github/, and the contract file when it sits inside the repo. It sits inside when a folder
 above it, along the path as given or along its real path, is the repo by file identity; each such folder gives
 one repo-relative name (a symlinked folder can give several). Every one of those names that is tracked at the
-merge base (found case-insensitively; two tracked paths that differ only by case or Unicode form are refused)
-must match the contract byte for byte, so an uncommitted edit cannot widen OWNS. A contract
-outside the repo is not pinned: keep it where the thread under test cannot write.
+merge base, or else at <base> (a head forked before the contract was added), found case-insensitively, must
+match the contract byte for byte, so an uncommitted edit cannot widen OWNS; two tracked paths that differ only
+by case or Unicode form are refused, and so is a tracked name that is not a file. A contract outside the repo,
+or tracked at neither commit, is not pinned: keep it where the thread under test cannot write.
 --allow-gate-edit lifts only the gate rule, for a task whose subject is the gate itself, and prints a warning
 naming each gate file the diff touches.
 
@@ -244,20 +245,21 @@ def contract_names(repo, contract):
     return sorted(names)
 
 
-def pinned_copies(work, names, merge_base):
-    tracked = [t.decode("utf-8", "surrogateescape")
-               for t in git(work, "ls-tree", "-r", "-z", "--name-only", merge_base, "--").split(b"\0") if t]
+def pinned_copies(work, names, commits):
     copies = {}
-    for name in names:
-        same = [t for t in tracked if fold(t) == fold(name)]
-        if len(same) > 1:
-            fail(64, f"contract {name}: {merge_base} tracks {len(same)} paths that differ only by case or Unicode "
-                     f"form ({', '.join(same)}); nothing says which one pins it")
-        if same:
-            copies[name] = git(work, "cat-file", "blob", f"{merge_base}:{same[0]}")
+    for commit_id in commits if names else ():
+        tracked = [t.decode("utf-8", "surrogateescape")
+                   for t in git(work, "ls-tree", "-r", "-z", "--name-only", commit_id, "--").split(b"\0") if t]
+        for name in names:
+            same = [t for t in tracked if fold(t) == fold(name)]
+            if len(same) > 1:
+                fail(64, f"contract {name}: {commit_id} tracks {len(same)} paths that differ only by case or "
+                         f"Unicode form ({', '.join(same)}); nothing says which one pins it")
+            if same and name not in copies:
+                copies[name] = commit_id, git(work, "cat-file", "blob", f"{commit_id}:{same[0]}")
     if names and not copies:
-        print(f"scope-guard: notice: contract {', '.join(names)} is in the repo but not tracked at {merge_base}; "
-              f"nothing pins it", file=sys.stderr)
+        print(f"scope-guard: notice: contract {', '.join(names)} is in the repo but not tracked at "
+              f"{' or '.join(commits)}; nothing pins it", file=sys.stderr)
     return copies
 
 
@@ -320,13 +322,13 @@ def compare(repo, work, base, head, contract, data, owns, deny, allow_gate):
     gate = matcher(GATES, True)
     names = contract_names(repo, contract)
     refused, gate_hits = [], []
-    for name, copy in pinned_copies(work, names, merge_base).items():
+    for name, (pin, copy) in pinned_copies(work, names, dict.fromkeys((merge_base, base))).items():
         if copy == data:
             continue
         if allow_gate:
-            gate_hits.append(f"{name} (working copy differs from {merge_base})")
+            gate_hits.append(f"{name} (working copy differs from {pin})")
         else:
-            refused.append(f"{name}: contract differs from its copy at the merge base; "
+            refused.append(f"{name}: contract differs from its copy at {pin}; "
                            f"pass --allow-gate-edit only when the task is the gate")
     for path in paths:
         shown = path.encode("utf-8", "surrogateescape").decode("utf-8", "replace")

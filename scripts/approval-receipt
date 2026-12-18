@@ -8,7 +8,7 @@ With --approval-file, it then writes the one line scripts/safe-merge reads: "<re
 newline. That needs --verdict APPROVE; an existing approval file is never overwritten.
 --verdict APPROVE, with or without --approval-file, needs a verdict text whose first non-empty line (lines end
 at a newline only), stripped, is exactly "APPROVE <sha40>", and that nowhere says CHANGES NEEDED, REQUESTED or
-REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE, NOT APPROVE or NOT APPROVED, or Status: or
+REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE, NOT or CANNOT APPROVE(D), or Status: or
 Verdict: followed by blocked, partial, inconclusive, failed or issues, and that approves no other hex id (a
 prefix of <sha40> is the same id). The phrases match in any case, singular or plural, joined by whitespace, _,
 -, Markdown marks or nothing, after Unicode NFKC, without format characters such as zero-width spaces, and with
@@ -44,7 +44,7 @@ MESSAGE_ID = re.compile(r"[\x21-\x7e]{1,256}")
 JOIN = r"[\s*`_~-]*"
 CHANGES = re.compile(
     rf"(?i)\b(?:changes?{JOIN}(?:needed|requested|required)|needs?{JOIN}changes?|request(?:ed|s|ing)?{JOIN}changes?|"
-    rf"reject(?:ed|s)?|(?:do{JOIN}not|don'?t){JOIN}merge|not{JOIN}approved?|"
+    rf"reject(?:ed|s)?|(?:do{JOIN}not|don'?t){JOIN}merge|(?:can)?not{JOIN}approved?|"
     r"(?:status|verdict)[\s*`_]*[:=\u2013\u2014-][\s*`_]*(?:blocked|partial|inconclusive|failed|issues))\b")
 OTHER_APPROVE = re.compile(r"(?i)\bapprove[\s*`_:-]+([0-9a-f]{7,})")
 LOOKALIKES = str.maketrans(

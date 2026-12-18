@@ -60,7 +60,7 @@ class Claims(unittest.TestCase):
 
     def test_a_wildcard_after_the_base_letter_meets_the_accented_name(self):
         for i, (held, asked) in enumerate([("cafe\u0301/x.py", "cafe*/x.py"), ("cafe*/x.py", "caf\u00e9/x.py"),
-                                           ("CAF\u00c9/x.py", "cafe?/x.py")]):
+                                           ("CAF\u00c9/x.py", "cafe?/x.py"), ("e\u0323\u0301x", "e\u0301*")]):
             with self.subTest(held=held, asked=asked):
                 self.ok("claim", f"a{i}", str(self.repo), held)
                 r = self.run_claim("claim", f"b{i}", str(self.repo), asked)

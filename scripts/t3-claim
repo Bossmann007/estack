@@ -13,7 +13,8 @@ worktree of one repo shares one key (git reports it in the case the file system 
 /, no empty, . or .. segment, no whitespace, ** only as a whole segment; a trailing / is dropped, as
 scope-guard reads src/ and src alike); two globs overlap unless their literal prefixes (up to the first * ? or [),
 compared case-insensitively after Unicode NFD (decomposed before the cut, so a base letter before a wildcard meets
-its accented forms), differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
+its accented forms; accents right before the wildcard are left out of the prefix, since NFD may reorder them with
+what the wildcard matches), differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
 conflict) but never misses a shared path.
 
 The queue file is --queue, else $T3_CLAIM_QUEUE, else $XDG_STATE_HOME/estack/t3-claims.json with
@@ -71,7 +72,12 @@ def check_glob(glob):
 def prefix(glob):
     folded = unicodedata.normalize("NFD", unicodedata.normalize("NFD", glob).casefold())
     wild = WILD.search(folded)
-    return folded[:wild.start()] if wild else folded
+    if not wild:
+        return folded
+    cut = wild.start()
+    while cut and unicodedata.combining(folded[cut - 1]):
+        cut -= 1
+    return folded[:cut]
 
 
 def overlaps(a, b):

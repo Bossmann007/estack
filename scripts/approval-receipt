@@ -6,14 +6,15 @@ Records one reviewer verdict as one JSON line appended to <ledger>: reviewer, ve
 text_sha256 (sha256 of the exact bytes of --text-file, - for stdin) and utc. The line is also printed.
 With --approval-file, it then writes the one line scripts/safe-merge reads: "<reviewer> APPROVE <sha40>" and a
 newline. That needs --verdict APPROVE and a verdict text whose first non-empty line, stripped, is exactly
-"APPROVE <sha40>", and that nowhere says CHANGES NEEDED, REQUEST CHANGES (any case, space or _) or
-Status: blocked or partial; an existing approval file is never overwritten. The text checks are a cross-check, not parsing: a text that starts with that
+"APPROVE <sha40>", and that nowhere says CHANGES NEEDED, CHANGES REQUESTED, REQUEST CHANGES (any case,
+space or _) or Status: blocked or partial; an existing approval file is never overwritten. The text checks are a cross-check, not parsing: a text that starts with that
 line and then argues against it in other words still passes them.
 
 <sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
 printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
 appended and fsynced under an flock on the ledger, after the approval file is created; if the append fails, the
-approval file is removed, so an approval file always has its receipt and a refused run writes neither.
+approval file is removed, so a refused run writes neither (a run killed between the two steps can still leave an
+approval file without its receipt).
 The receipt is a record, not proof: whoever runs this script chooses the text it hashes.
 
 Exits 0 ok, 64 bad arguments, 65 refused (not APPROVE, text does not start with APPROVE <sha40> or asks for
@@ -33,7 +34,8 @@ import tempfile
 SHA = re.compile(r"[0-9a-f]{40}")
 VERDICT = re.compile(r"[A-Z_]{2,32}")
 MESSAGE_ID = re.compile(r"[\x21-\x7e]{1,256}")
-CHANGES = re.compile(rb"(?i)(?:\bchanges[ _]+needed|\brequest(?:ed)?[ _]+changes|\bstatus:\s*(?:blocked|partial))\b")
+CHANGES = re.compile(rb"(?i)(?:\bchanges[ _]+(?:needed|requested)|\brequest(?:ed)?[ _]+changes|"
+                     rb"\bstatus:\s*(?:blocked|partial))\b")
 
 
 def fail(code, msg):

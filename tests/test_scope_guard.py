@@ -355,6 +355,18 @@ class ScopeGuard(unittest.TestCase):
         self.git("replace", bad, good)
         self.refused(self.guard(head=bad), "refused: scripts/verify")
 
+    def test_shallow_repo_is_refused(self):
+        (self.repo / ".git/shallow").write_text(self.sha("main") + "\n")
+        r = self.guard()
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn("shallow", r.stderr)
+
+    def test_must_not_touch_star_covers_the_subtree(self):
+        self.contract.write_text("OWNS: **\nMUST NOT TOUCH: src/*\n")
+        self.write({"src/locked/k.py": "k2\n"})
+        self.commit("deep")
+        self.refused(self.guard(), "refused: src/locked/k.py: in MUST NOT TOUCH (src/*)")
+
     def test_core_worktree_is_refused(self):
         self.git("config", "core.worktree", str(self.repo / "docs"))
         r = self.guard()

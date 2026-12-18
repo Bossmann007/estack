@@ -100,6 +100,9 @@ class Receipt(unittest.TestCase):
             with self.subTest(text):
                 self.refused_text(text, "must start with the line")
 
+    def test_approve_on_the_second_line_is_refused(self):
+        self.refused_text(f"Verdict follows.\nAPPROVE {SHA}\n", "must start with the line")
+
     def test_status_blocked_after_an_approve_line_is_refused(self):
         for status in ["Status: blocked", "status:partial"]:
             with self.subTest(status):
@@ -110,9 +113,13 @@ class Receipt(unittest.TestCase):
         text.write_text(TEXT)
         args = ["--ledger", str(self.ledger), "--reviewer", "CR", "--verdict", "APPROVE", "--sha", SHA,
                 "--message-id", "m", "--text-file", str(text), "--approval-file", str(self.d / "cr.txt")]
-        procs = [subprocess.Popen([str(SCRIPT), *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                 for _ in range(12)]
-        codes = sorted(p.wait() for p in procs)
+        self.ledger.parent.mkdir(parents=True)
+        with open(self.ledger, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            procs = [subprocess.Popen([str(SCRIPT), *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                     for _ in range(12)]
+            time.sleep(1.5)
+        codes = sorted(p.wait(timeout=20) for p in procs)
         self.assertEqual(codes, [0] + [65] * 11)
         self.assertEqual(len(self.lines()), 1)
         self.assertEqual((self.d / "cr.txt").read_text(), f"CR APPROVE {SHA}\n")
@@ -139,7 +146,8 @@ class Receipt(unittest.TestCase):
         self.assertEqual(len(self.lines()), 1)
 
     def test_approve_first_line_but_changes_asked_later(self):
-        for later in ["CHANGES NEEDED", "request changes", "REQUEST_CHANGES", "Changes  Needed"]:
+        for later in ["CHANGES NEEDED", "request changes", "REQUEST_CHANGES", "Changes  Needed", "CHANGES_REQUESTED",
+                      "changes requested"]:
             with self.subTest(later):
                 self.refused_text(f"APPROVE {SHA}\nactually {later} on the lock\n", "asks for changes")
 

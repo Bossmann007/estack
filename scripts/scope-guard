@@ -7,8 +7,9 @@ thread can move a branch. More than one merge base (criss-cross history) or none
 Every path counts: added, changed, deleted, submodule pointers, and both sides of a rename (rename detection is
 off, so a rename is its old path deleted and its new path added). Runs git only; no network, no LLM.
 
-Every object the diff and the merge base depend on (commits and trees from <base> and <head> back to the merge
-base, and every tree of the merge base) is re-hashed, so an overwritten loose or packed object is refused.
+Every object the diff and the merge base depend on (the commits from <base> and <head> back to the merge base
+and their boundary parents, and every tree of <head> and of the merge base) is re-hashed, so an overwritten
+object is refused (tested with loose objects).
 That narrows, not closes, the gap: a thread that can write the object store can still forge state that this
 check does not read. scope-guard is a gate only when run in a clone the thread cannot write, fetched by sha as
 verify-at does; the main checkout of a thread's worktree shares its object store and does not qualify.
@@ -189,6 +190,9 @@ def run_git(repo, *args):
 
 def git(repo, *args):
     r = run_git(repo, *args)
+    if r.returncode != 0 and b"hash mismatch" in r.stderr:
+        fail(64, f"an object does not hash to its id; the object store was tampered with: "
+                 f"{r.stderr.decode(errors='replace').strip()}")
     if r.returncode != 0:
         fail(69, f"git {' '.join(args)} failed: {r.stderr.decode(errors='replace').strip()}")
     return r.stdout
@@ -215,13 +219,7 @@ def check_repo(repo):
 
 
 def contract_in_repo(repo, contract):
-    rel = contract_as_given(repo, contract)
-    if rel:
-        return rel
-    top, real = os.path.realpath(repo), os.path.realpath(contract)
-    if os.path.commonpath([top, real]) == top and real != top:
-        return os.path.relpath(real, top).replace(os.sep, "/")
-    return None
+    return contract_as_given(repo, contract) or contract_as_given(repo, os.path.realpath(contract))
 
 
 def contract_as_given(repo, contract):
@@ -260,15 +258,16 @@ def contract_changed(repo, rel, merge_base, data):
 
 
 def objects_read(repo, base, head, merge_base):
-    oids = {base, head, merge_base}
-    oids.update(git(repo, "rev-list", "--objects", "--no-object-names", head, "^" + merge_base, "--").split())
-    oids.update(git(repo, "rev-list", base, "^" + merge_base, "--").split())
-    oids.add(git(repo, "rev-parse", "--verify", merge_base + "^{tree}").strip())
-    for entry in git(repo, "ls-tree", "-r", "-t", "-z", merge_base).split(b"\0"):
-        meta = entry.split(b"\t", 1)[0].split()
-        if len(meta) == 3 and meta[1] == b"tree":
-            oids.add(meta[2])
-    return sorted(o.decode() if isinstance(o, bytes) else o for o in oids)
+    oids = {base.encode(), head.encode(), merge_base.encode()}
+    for line in git(repo, "rev-list", "--boundary", head, base, "^" + merge_base, "--").split():
+        oids.add(line.lstrip(b"-"))
+    for commit_id in (head, merge_base):
+        oids.add(git(repo, "rev-parse", "--verify", commit_id + "^{tree}").strip())
+        for entry in git(repo, "ls-tree", "-r", "-t", "-z", commit_id).split(b"\0"):
+            meta = entry.split(b"\t", 1)[0].split()
+            if len(meta) == 3 and meta[1] == b"tree":
+                oids.add(meta[2])
+    return sorted(o.decode() for o in oids)
 
 
 def check_objects(repo, oids):

@@ -481,6 +481,28 @@ class ScopeGuard(unittest.TestCase):
         self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
         self.assertIn("does not hash to its id", r.stderr)
 
+    def test_a_forged_boundary_parent_cannot_hide_a_head_tree(self):
+        m0 = self.sha("main")
+        self.git("checkout", "-q", "main")
+        self.write({"README.md": "m\n"})
+        self.commit("m")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main")
+        self.write({"scripts/x": "evil\n"})
+        evil = self.commit("evil")
+        head = self.git("commit-tree", f"{evil}^{{tree}}", "-p", evil, "-p", m0, "-m", "merge old base")
+        self.refused(self.guard(head=head), "refused: scripts/x")
+        entries = self.git("ls-tree", f"{m0}^{{tree}}").splitlines()
+        scripts = self.git("rev-parse", f"{head}:scripts")
+        forged_tree = subprocess.run([*GIT, "mktree"], cwd=self.repo, capture_output=True, text=True, input="".join(
+            (f"040000 tree {scripts}\tscripts" if e.endswith("\tscripts") else e) + "\n" for e in entries)).stdout.strip()
+        forged_m0 = self.git("commit-tree", forged_tree, "-m", "base")
+        self.forge(self.repo / ".git", m0, forged_m0)
+        self.forge(self.repo / ".git", scripts, self.git("rev-parse", "main:scripts"))
+        r = self.guard(head=head)
+        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+        self.assertIn("does not hash to its id", r.stderr)
+
     def test_an_overwritten_subtree_from_a_worktree_is_refused(self):
         wt = self.d / "wt"
         self.git("worktree", "add", "-q", "-b", "feat", str(wt))

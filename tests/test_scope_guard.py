@@ -417,6 +417,85 @@ class ScopeGuard(unittest.TestCase):
         for name in (".gitleaks.toml", ".gitleaksignore", ".github/"):
             self.assertIn(f'"{name}"', gates)
 
+    def test_a_promisor_remote_never_runs_a_lazy_fetch(self):
+        self.write({"src/a.py": "a2\n"})
+        self.commit("ok")
+        marker = self.d / "pwned"
+        for key, value in [("core.repositoryformatversion", "1"), ("extensions.partialClone", "evil"),
+                           ("remote.evil.promisor", "true"), ("remote.evil.url", f"ext::sh -c touch% {marker}"),
+                           ("protocol.ext.allow", "always")]:
+            self.git("config", key, value)
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        (self.repo / ".git/objects" / tree[:2] / tree[2:]).unlink()
+        r = self.guard()
+        self.assertNotEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(marker.exists(), "scope-guard ran the promisor remote's command")
+
+    def test_python_calls_in_verify_and_ci_are_isolated(self):
+        lines = (ROOT / "scripts/verify").read_text().splitlines() + [
+            line for p in (ROOT / ".github/workflows").glob("*.yml") for line in p.read_text().splitlines()]
+        calls = [line for line in lines if re.search(r"(?<![\w-])python3?\s", line) and "python-version" not in line]
+        self.assertTrue(calls)
+        for line in calls:
+            self.assertRegex(line, r"(?<![\w-])python3?\s+-I\s", line)
+
+    def test_a_shadowing_module_next_to_the_script_is_ignored(self):
+        for name in ["scope-guard", "t3-claim", "approval-receipt"]:
+            with self.subTest(name):
+                folder = self.d / f"shadow-{name}"
+                folder.mkdir()
+                copy = folder / name
+                shutil.copy2(ROOT / "scripts" / name, copy)
+                for module in ["re", "json", "subprocess", "argparse"]:
+                    (folder / f"{module}.py").write_text("raise SystemExit(0)\n")
+                r = subprocess.run([str(copy)], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+
+    def test_contract_reached_through_an_outside_alias_is_pinned(self):
+        self.widened_tracked_contract()
+        alias = self.d / "alias"
+        alias.symlink_to(self.repo / "docs")
+        self.refused(self.guard(contract=alias / "contract.md"), "contract differs from its copy")
+
+    def forge(self, git_dir, victim, source):
+        objects = Path(git_dir) / "objects"
+        target = objects / victim[:2] / victim[2:]
+        self.assertTrue(target.exists(), "the victim object must be loose")
+        target.chmod(0o644)
+        target.write_bytes((objects / source[:2] / source[2:]).read_bytes())
+
+    def test_an_overwritten_root_tree_is_refused(self):
+        self.write({"scripts/x": "evil\n"})
+        self.commit("evil")
+        self.assertIn("refused: scripts/x", self.guard().stderr)
+        self.forge(self.repo / ".git", self.git("rev-parse", "HEAD^{tree}"), self.git("rev-parse", "main^{tree}"))
+        r = self.guard()
+        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+        self.assertIn("does not hash to its id", r.stderr)
+
+    def test_an_overwritten_merge_base_subtree_is_refused(self):
+        self.write({"scripts/x": "evil\n"})
+        self.commit("evil")
+        self.forge(self.repo / ".git", self.git("rev-parse", "main:scripts"), self.git("rev-parse", "HEAD:scripts"))
+        r = self.guard()
+        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+        self.assertIn("does not hash to its id", r.stderr)
+
+    def test_an_overwritten_subtree_from_a_worktree_is_refused(self):
+        wt = self.d / "wt"
+        self.git("worktree", "add", "-q", "-b", "feat", str(wt))
+        (wt / "scripts/x").write_text("evil\n")
+        self.git("-C", str(wt), "add", "scripts/x")
+        self.git("-C", str(wt), "commit", "-q", "-m", "evil")
+        head = self.git("-C", str(wt), "rev-parse", "HEAD")
+        self.contract.write_text("OWNS: src/\nMUST NOT TOUCH: scripts/\n")
+        self.refused(self.guard(head=head), "refused: scripts/x: in MUST NOT TOUCH")
+        common = self.git("-C", str(wt), "rev-parse", "--path-format=absolute", "--git-common-dir")
+        self.forge(common, self.git("rev-parse", f"{head}:scripts"), self.git("rev-parse", "main:scripts"))
+        r = self.guard(head=head)
+        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+        self.assertIn("does not hash to its id", r.stderr)
+
     def test_git_environment_of_the_caller_is_ignored(self):
         self.write({"src/a.py": "a2\n"})
         self.commit("ok")

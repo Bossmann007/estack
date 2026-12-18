@@ -1,6 +1,6 @@
 """scripts/approval-receipt: appends one JSON receipt per verdict and writes the exact approval line scripts/safe-merge
 accepts, only for APPROVE of a 40-hex lowercase sha that the verdict text names; every refusal writes nothing."""
-import fcntl, hashlib, json, os, subprocess, tempfile, time, unittest
+import fcntl, hashlib, json, os, signal, subprocess, tempfile, time, unittest
 from pathlib import Path
 
 import test_safe_merge as sm
@@ -99,6 +99,45 @@ class Receipt(unittest.TestCase):
         for text in cases:
             with self.subTest(text):
                 self.refused_text(text, "must start with the line")
+
+    def test_spelling_variants_of_asking_for_changes(self):
+        for later in ["CHANGES-NEEDED", "Request-Changes", "Status : blocked", "Status: **blocked**",
+                      "CHANGES\u00a0NEEDED", "Status: inconclusive"]:
+            with self.subTest(later):
+                self.refused_text(f"APPROVE {SHA}\n{later}\n", "asks for changes")
+
+    def test_change_reviewer_round_two_cases(self):
+        for later in ["**Status:** blocked", "Status: `partial`", "Status: inconclusive", "REQUEST-CHANGES",
+                      "CHANGES-NEEDED", "CHANGES\u00a0NEEDED", "Status : blocked", "REJECT"]:
+            with self.subTest(later):
+                self.refused_text(f"APPROVE {SHA}\n{later}\n", "asks for changes")
+
+    def test_a_later_approve_of_another_id_is_refused(self):
+        for later in [f"APPROVE {OTHER}", "approve: 1a2b3c4", f"**APPROVE** {OTHER}"]:
+            with self.subTest(later):
+                self.refused_text(f"APPROVE {SHA}\n{later}\n", "approves another id")
+        self.assertEqual(receipt(self.d, text=f"APPROVE {SHA}\nAPPROVE {SHA}\n").returncode, 0)
+
+    def test_a_failed_ledger_append_removes_the_approval_file(self):
+        text = self.d / "verdict.txt"
+        text.write_text(TEXT)
+        master, slave = os.openpty()
+        ledger = os.ttyname(slave)
+        held = os.open(ledger, os.O_RDWR | os.O_NOCTTY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        p = subprocess.Popen([str(SCRIPT), "--ledger", ledger, "--reviewer", "CR", "--verdict", "APPROVE", "--sha", SHA,
+                              "--message-id", "m", "--text-file", str(text), "--approval-file", str(self.d / "cr.txt")],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                             preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        time.sleep(1.0)
+        os.close(master)
+        os.close(slave)
+        fcntl.flock(held, fcntl.LOCK_UN)
+        os.close(held)
+        out, err = p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 66, out + err)
+        self.assertIn("cannot append to the ledger", err)
+        self.assertFalse((self.d / "cr.txt").exists())
 
     def test_approve_on_the_second_line_is_refused(self):
         self.refused_text(f"Verdict follows.\nAPPROVE {SHA}\n", "must start with the line")

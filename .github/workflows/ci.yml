@@ -12,7 +12,7 @@ jobs:
         with: {python-version: '3.12'}
       - run: ./scripts/verify
       - if: ${{ !cancelled() }}
-        run: python scripts/validate-docs.py
+        run: python -I scripts/validate-docs.py
   gitleaks:
     runs-on: ubuntu-latest
     permissions:

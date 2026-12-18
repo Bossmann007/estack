@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -I
 """usage: scope-guard [--allow-gate-edit] <repo> <base-sha40> <head-sha40> <contract-file>
 
 Fails when the diff from merge-base(<base>, <head>) to <head> touches a path the contract does not allow.
@@ -7,8 +7,13 @@ thread can move a branch. More than one merge base (criss-cross history) or none
 Every path counts: added, changed, deleted, submodule pointers, and both sides of a rename (rename detection is
 off, so a rename is its old path deleted and its new path added). Runs git only; no network, no LLM.
 
+Every object the diff and the merge base depend on (commits and trees from <base> and <head> back to the merge
+base, and every tree of the merge base) is re-hashed, so an overwritten loose or packed object is refused.
+That narrows, not closes, the gap: a thread that can write the object store can still forge state that this
+check does not read. scope-guard is a gate only when run in a clone the thread cannot write, fetched by sha as
+verify-at does; the main checkout of a thread's worktree shares its object store and does not qualify.
 The repo's own .git is writable by the thread under test, so git runs without global or system config, without
-grafts, replace refs or the commit-graph, with the diff options pinned, and a repo with core.worktree set or a
+grafts, replace refs, the commit-graph or lazy fetches from a promisor remote, with the diff options pinned, and a repo with core.worktree set or a
 shallow clone is refused. Run scope-guard from a trusted checkout, not the branch under test.
 
 The contract file is read once from the given path, never from the tree at <head>, and must not be a symlink.
@@ -30,7 +35,8 @@ scope-guard, t3-claim, approval-receipt, safe-merge, verify-at), the checks scri
 (scripts/secret-scan.sh, skill-lint.py, text-lint.py, no-new-comments.py, validate-docs.py), the gitleaks
 config (.gitleaks.toml, .gitleaksignore), .github/, and the contract file when it sits inside the repo. Whether
 it sits inside is decided by file identity along the path as given; such a contract must also match its copy at
-the merge base (found case-insensitively) byte for byte, so an uncommitted edit cannot widen OWNS. A contract
+the merge base (found case-insensitively) byte for byte (inside means along the path as given or along its
+real path), so an uncommitted edit cannot widen OWNS. A contract
 outside the repo is not pinned: keep it where the thread under test cannot write.
 --allow-gate-edit lifts only the gate rule, for a task whose subject is the gate itself, and prints a warning
 naming each gate file the diff touches.
@@ -38,6 +44,7 @@ naming each gate file the diff touches.
 Exits 0 in scope, 65 naming each refused path, 64 for bad arguments, a bad contract or merge base, or an unsafe
 repo setting, 69 when git fails.
 """
+import hashlib
 import os
 import re
 import subprocess
@@ -167,7 +174,7 @@ def matcher(globs, folded):
 def git_env():
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
-               GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE="/nonexistent/scope-guard-grafts")
+               GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE="/nonexistent/scope-guard-grafts", GIT_NO_LAZY_FETCH="1")
     return env
 
 
@@ -208,6 +215,16 @@ def check_repo(repo):
 
 
 def contract_in_repo(repo, contract):
+    rel = contract_as_given(repo, contract)
+    if rel:
+        return rel
+    top, real = os.path.realpath(repo), os.path.realpath(contract)
+    if os.path.commonpath([top, real]) == top and real != top:
+        return os.path.relpath(real, top).replace(os.sep, "/")
+    return None
+
+
+def contract_as_given(repo, contract):
     parts = []
     path = os.path.abspath(contract)
     while True:
@@ -242,11 +259,48 @@ def contract_changed(repo, rel, merge_base, data):
     return data != r.stdout
 
 
-def read_contract(path):
-    if os.path.islink(path):
-        fail(64, f"contract {path} is a symlink; pass the file itself")
+def objects_read(repo, base, head, merge_base):
+    oids = {base, head, merge_base}
+    oids.update(git(repo, "rev-list", "--objects", "--no-object-names", head, "^" + merge_base, "--").split())
+    oids.update(git(repo, "rev-list", base, "^" + merge_base, "--").split())
+    oids.add(git(repo, "rev-parse", "--verify", merge_base + "^{tree}").strip())
+    for entry in git(repo, "ls-tree", "-r", "-t", "-z", merge_base).split(b"\0"):
+        meta = entry.split(b"\t", 1)[0].split()
+        if len(meta) == 3 and meta[1] == b"tree":
+            oids.add(meta[2])
+    return sorted(o.decode() if isinstance(o, bytes) else o for o in oids)
+
+
+def check_objects(repo, oids):
+    cmd = ["git", "-C", repo, "-c", "core.commitGraph=false", "cat-file", "--batch"]
     try:
-        with open(path, "rb") as f:
+        r = subprocess.run(cmd, input="".join(o + "\n" for o in oids).encode(), capture_output=True, env=git_env())
+    except OSError as e:
+        fail(69, f"cannot run git: {e}")
+    if r.returncode != 0:
+        fail(69, f"git cat-file --batch failed: {r.stderr.decode(errors='replace').strip()}")
+    out, pos = r.stdout, 0
+    for oid in oids:
+        end = out.index(b"\n", pos)
+        header = out[pos:end].split()
+        if len(header) != 3 or header[0].decode() != oid:
+            fail(64, f"object {oid} is missing or unreadable: {out[pos:end][:80]!r}")
+        kind, size = header[1], int(header[2])
+        body = out[end + 1:end + 1 + size]
+        pos = end + 1 + size + 1
+        if hashlib.sha1(kind + b" " + str(size).encode() + b"\0" + body).hexdigest() != oid:
+            fail(64, f"object {oid} does not hash to its id; the object store was tampered with")
+
+
+def read_contract(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as e:
+        if os.path.islink(path):
+            fail(64, f"contract {path} is a symlink; pass the file itself")
+        fail(64, f"cannot read contract {path}: {e}")
+    try:
+        with os.fdopen(fd, "rb") as f:
             data = f.read()
         return data, data.decode("utf-8")
     except (OSError, UnicodeDecodeError) as e:
@@ -273,6 +327,7 @@ def main(argv):
     if len(bases) != 1 or not SHA.fullmatch(bases[0]):
         fail(64, f"{base} and {head} must have exactly one merge base, found {len(bases)}")
     merge_base = bases[0]
+    check_objects(repo, objects_read(repo, base, head, merge_base))
     raw = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
               "--ignore-submodules=none", "--name-only", "-z", merge_base, head, "--")
     paths = sorted({p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p})

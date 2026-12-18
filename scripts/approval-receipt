@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -I
 """usage: approval-receipt --ledger <file> --reviewer CR|SR --verdict <WORD> --sha <sha40> --message-id <id>
                         --text-file <file|-> [--approval-file <file>]
 
@@ -7,7 +7,8 @@ text_sha256 (sha256 of the exact bytes of --text-file, - for stdin) and utc. The
 With --approval-file, it then writes the one line scripts/safe-merge reads: "<reviewer> APPROVE <sha40>" and a
 newline. That needs --verdict APPROVE and a verdict text whose first non-empty line, stripped, is exactly
 "APPROVE <sha40>", and that nowhere says CHANGES NEEDED, CHANGES REQUESTED, REQUEST CHANGES (any case,
-space or _) or Status: blocked or partial; an existing approval file is never overwritten. The text checks are a cross-check, not parsing: a text that starts with that
+joined by any whitespace, _ or -), REJECT, or Status: blocked, partial or inconclusive (Markdown allowed around
+the colon), and that approves no other hex id; an existing approval file is never overwritten. The text checks are a cross-check, not parsing: a text that starts with that
 line and then argues against it in other words still passes them.
 
 <sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
@@ -34,8 +35,9 @@ import tempfile
 SHA = re.compile(r"[0-9a-f]{40}")
 VERDICT = re.compile(r"[A-Z_]{2,32}")
 MESSAGE_ID = re.compile(r"[\x21-\x7e]{1,256}")
-CHANGES = re.compile(rb"(?i)(?:\bchanges[ _]+(?:needed|requested)|\brequest(?:ed)?[ _]+changes|"
-                     rb"\bstatus:\s*(?:blocked|partial))\b")
+CHANGES = re.compile(r"(?i)(?:\bchanges[\s_-]+(?:needed|requested)|\brequest(?:ed)?[\s_-]+changes|\breject(?:ed)?|"
+                     r"\bstatus[\s*`_]*:[\s*`_]*(?:blocked|partial|inconclusive))\b")
+OTHER_APPROVE = re.compile(r"(?i)\bapprove[\s*`_:-]+([0-9a-f]{7,})")
 
 
 def fail(code, msg):
@@ -128,8 +130,12 @@ def main(argv):
         first = next((line.strip() for line in text.splitlines() if line.strip()), b"")
         if first != f"APPROVE {a.sha}".encode():
             fail(65, f"the verdict text must start with the line APPROVE {a.sha}, got {first[:120]!r}")
-        if CHANGES.search(text):
-            fail(65, "the verdict text asks for changes (CHANGES NEEDED, REQUEST CHANGES or Status: blocked)")
+        words = text.decode("utf-8", "replace")
+        if CHANGES.search(words):
+            fail(65, "the verdict text asks for changes (CHANGES NEEDED, REQUEST CHANGES, REJECT or Status: blocked)")
+        others = sorted({m.lower() for m in OTHER_APPROVE.findall(words) if m.lower() != a.sha})
+        if others:
+            fail(65, f"the verdict text also approves another id: {', '.join(others)}")
         if os.path.lexists(a.approval_file):
             fail(65, f"approval file {a.approval_file} already exists; it is never overwritten")
         approval = f"{a.reviewer} APPROVE {a.sha}\n".encode()

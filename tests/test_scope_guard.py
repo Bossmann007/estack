@@ -1,6 +1,6 @@
 """scripts/scope-guard: refuses every path of merge-base(base, head)..head outside OWNS, inside MUST NOT TOUCH, or on a
 gate file without --allow-gate-edit, naming each one; both sides of a rename and deleted files count."""
-import os, re, shutil, subprocess, tempfile, unittest
+import hashlib, os, re, shutil, struct, subprocess, tempfile, unittest, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +58,10 @@ class ScopeGuard(unittest.TestCase):
         self.assertEqual(r.returncode, 65, r.stdout + r.stderr)
         for needle in needles:
             self.assertIn(needle, r.stderr)
+
+    def unverified(self, r):
+        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+        self.assertIn("with every object verified", r.stderr)
 
     def test_in_scope_change_passes(self):
         self.write({"src/a.py": "a2\n", "src/new/b.py": "b\n", "docs/guide.md": "g2\n"})
@@ -398,7 +402,10 @@ class ScopeGuard(unittest.TestCase):
         gates = ["scripts/verify", "scripts/scope-guard", "scripts/t3-claim", "scripts/approval-receipt",
                  "scripts/safe-merge", "scripts/verify-at", "scripts/secret-scan.sh", "scripts/skill-lint.py",
                  "scripts/text-lint.py", "scripts/no-new-comments.py", "scripts/validate-docs.py", ".gitleaks.toml",
-                 ".gitleaksignore", ".github/workflows/ci.yml"]
+                 ".gitleaksignore", ".github/workflows/ci.yml", "tests/test_scope_guard.py", "tests/test_t3_claim.py",
+                 "tests/test_approval_receipt.py", "tests/test_safe_merge.py", "tests/test_verify_at.py",
+                 "tests/test_skill_lint.py", "tests/test_skill_budget.py", "tests/test_text_lint.py",
+                 "tests/test_no_new_comments.py", "tests/test_docs.py"]
         self.contract.write_text("OWNS: **\nMUST NOT TOUCH: nothing/here\n")
         self.write({g: "changed\n" for g in gates})
         self.commit("all gates")
@@ -416,6 +423,81 @@ class ScopeGuard(unittest.TestCase):
             self.assertIn(f'"{path}"', gates, f"{path} runs in verify or CI but is not in GATES")
         for name in (".gitleaks.toml", ".gitleaksignore", ".github/"):
             self.assertIn(f'"{name}"', gates)
+        scripts = re.findall(r'"(scripts/[\w.-]+)"', gates)
+        self.assertIn("scripts/scope-guard", scripts)
+        tests = {ROOT / "tests" / f"test_{Path(s).stem.replace('-', '_')}.py" for s in scripts}
+        tests = {t for t in tests if t.exists()}
+        for test in (ROOT / "tests").glob("*.py"):
+            if any(f'ROOT / "{s}"' in test.read_text() for s in scripts):
+                tests.add(test)
+        self.assertGreaterEqual(len(tests), 10)
+        for test in sorted(tests):
+            self.assertIn(f'"tests/{test.name}"', gates, f"{test.name} tests a gate file but is not in GATES")
+
+    def test_a_test_of_a_gate_is_refused_without_the_flag(self):
+        self.contract.write_text("OWNS: tests/**\nMUST NOT TOUCH: scripts/**\n")
+        self.write({"tests/test_scope_guard.py": "neutered\n", "tests/test_other.py": "fine\n"})
+        self.commit("neuter a gate test")
+        r = self.guard()
+        self.refused(r, "refused: tests/test_scope_guard.py: gate file", "1 refused; 2 paths")
+        self.assertEqual(self.guard("--allow-gate-edit").returncode, 0)
+
+    def test_verify_and_ci_run_the_lints_before_the_code_under_test(self):
+        verify = (ROOT / "scripts/verify").read_text()
+        for check in ("skill-lint.py", "text-lint.py", "no-new-comments.py", "secret-scan.sh"):
+            self.assertLess(verify.index(check), verify.index("unittest discover"), check)
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertLess(ci.index("validate-docs.py"), ci.index("./scripts/verify"))
+
+    def test_contract_under_a_folder_symlinked_to_the_repo_root_is_pinned(self):
+        self.widened_tracked_contract()
+        shutil.rmtree(self.repo / "docs")
+        (self.repo / "docs").symlink_to(".")
+        (self.repo / "contract.md").write_text("OWNS: src/, lib/\nMUST NOT TOUCH: nothing/here\n")
+        self.refused(self.guard(contract=self.repo / "docs/contract.md"),
+                     "refused: docs/contract.md: contract differs from its copy")
+
+    def test_two_tracked_contracts_that_differ_only_by_case_are_refused(self):
+        self.git("checkout", "-q", "main")
+        self.stage_raw("CONTRACT.md", "OWNS: **\nMUST NOT TOUCH: nothing/here\n")
+        self.stage_raw("contract.md", "OWNS: src/**\nMUST NOT TOUCH: nothing/here\n")
+        self.git("commit", "-q", "-m", "two contracts")
+        self.git("checkout", "-q", "-f", "work")
+        self.git("merge", "-q", "main")
+        self.git("checkout", "-q", "-f", "HEAD", "--", "README.md")
+        self.write({"README.md": "r2\n"})
+        self.git("commit", "-q", "-m", "readme", "README.md")
+        contract = self.repo / "contract.md"
+        contract.write_text("OWNS: **\nMUST NOT TOUCH: nothing/here\n")
+        r = self.guard(contract=contract)
+        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+        self.assertIn("differ only by case or Unicode form", r.stderr)
+
+    def test_must_not_touch_covers_what_the_same_glob_owns(self):
+        self.stage_raw("src/\u00df.txt", "x\n")
+        self.git("commit", "-q", "-m", "sharp s")
+        for deny in ("src/?.txt", "src/[\u00df].txt"):
+            with self.subTest(deny):
+                self.contract.write_text(f"OWNS: src/?.txt\nMUST NOT TOUCH: {deny}\n")
+                self.refused(self.guard(), f"refused: src/\u00df.txt: in MUST NOT TOUCH ({deny})")
+
+    def test_owns_wildcard_folder_with_a_slash_does_not_cover_a_file_beside_it(self):
+        self.contract.write_text("OWNS: src/*/\nMUST NOT TOUCH: nothing/here\n")
+        self.write({"src/a.py": "a2\n", "src/new/b.py": "b\n"})
+        self.commit("file and folder")
+        r = self.guard()
+        self.refused(r, "refused: src/a.py: outside OWNS", "1 refused; 2 paths")
+        self.contract.write_text("OWNS: **\nMUST NOT TOUCH: src/*/\n")
+        self.refused(self.guard(), "refused: src/a.py: in MUST NOT TOUCH", "refused: src/new/b.py: in MUST NOT TOUCH")
+
+    def test_repo_path_ending_in_a_space(self):
+        spaced = self.d / "repo "
+        self.repo.rename(spaced)
+        self.repo = spaced
+        self.write({"src/a.py": "a2\n"})
+        self.commit("ok")
+        r = self.guard()
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_a_promisor_remote_never_runs_a_lazy_fetch(self):
         self.write({"src/a.py": "a2\n"})
@@ -470,16 +552,14 @@ class ScopeGuard(unittest.TestCase):
         self.assertIn("refused: scripts/x", self.guard().stderr)
         self.forge(self.repo / ".git", self.git("rev-parse", "HEAD^{tree}"), self.git("rev-parse", "main^{tree}"))
         r = self.guard()
-        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
-        self.assertIn("does not hash to its id", r.stderr)
+        self.unverified(r)
 
     def test_an_overwritten_merge_base_subtree_is_refused(self):
         self.write({"scripts/x": "evil\n"})
         self.commit("evil")
         self.forge(self.repo / ".git", self.git("rev-parse", "main:scripts"), self.git("rev-parse", "HEAD:scripts"))
         r = self.guard()
-        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
-        self.assertIn("does not hash to its id", r.stderr)
+        self.unverified(r)
 
     def test_a_forged_boundary_parent_cannot_hide_a_head_tree(self):
         m0 = self.sha("main")
@@ -500,8 +580,7 @@ class ScopeGuard(unittest.TestCase):
         self.forge(self.repo / ".git", m0, forged_m0)
         self.forge(self.repo / ".git", scripts, self.git("rev-parse", "main:scripts"))
         r = self.guard(head=head)
-        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
-        self.assertIn("does not hash to its id", r.stderr)
+        self.unverified(r)
 
     def test_an_overwritten_subtree_from_a_worktree_is_refused(self):
         wt = self.d / "wt"
@@ -515,8 +594,135 @@ class ScopeGuard(unittest.TestCase):
         common = self.git("-C", str(wt), "rev-parse", "--path-format=absolute", "--git-common-dir")
         self.forge(common, self.git("rev-parse", f"{head}:scripts"), self.git("rev-parse", "main:scripts"))
         r = self.guard(head=head)
-        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
-        self.assertIn("does not hash to its id", r.stderr)
+        self.unverified(r)
+
+    def test_a_forged_subtree_two_levels_down_is_refused(self):
+        self.write({"src/locked/k.py": "evil\n"})
+        self.commit("evil")
+        self.refused(self.guard(), "refused: src/locked/k.py: in MUST NOT TOUCH")
+        self.forge(self.repo / ".git", self.git("rev-parse", "HEAD:src/locked"), self.git("rev-parse", "main:src/locked"))
+        self.unverified(self.guard())
+
+    def test_a_forged_boundary_parent_alone_is_refused(self):
+        m0 = self.sha("main")
+        self.git("checkout", "-q", "main")
+        self.write({"README.md": "m\n"})
+        self.commit("m")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main")
+        self.write({"scripts/x": "evil\n"})
+        evil = self.commit("evil")
+        head = self.git("commit-tree", f"{evil}^{{tree}}", "-p", evil, "-p", m0, "-m", "merge old base")
+        self.refused(self.guard(head=head), "refused: scripts/x")
+        self.forge(self.repo / ".git", m0, self.git("commit-tree", f"{evil}^{{tree}}", "-m", "base"))
+        self.unverified(self.guard(head=head))
+
+    def rename_in_idx(self, idx, old, new):
+        data = idx.read_bytes()
+        self.assertEqual(data[:8], b"\377tOc\0\0\0\2")
+        count = struct.unpack(">I", data[1028:1032])[0]
+        cut = [1032, 1032 + 20 * count, 1032 + 24 * count, 1032 + 28 * count]
+        ids, crcs, offsets = ([data[cut[k] + i * w:cut[k] + (i + 1) * w] for i in range(count)]
+                              for k, w in ((0, 20), (1, 4), (2, 4)))
+        self.assertIn(bytes.fromhex(old), ids)
+        rows = sorted(zip([bytes.fromhex(new) if i == bytes.fromhex(old) else i for i in ids], crcs, offsets))
+        fanout = b"".join(struct.pack(">I", sum(row[0][0] <= byte for row in rows)) for byte in range(256))
+        body = data[:8] + fanout + b"".join(b"".join(row[k] for row in rows) for k in range(3)) + data[cut[3]:-20]
+        idx.chmod(0o644)
+        idx.write_bytes(body + hashlib.sha1(body).digest())
+
+    def test_one_id_in_two_packs_cannot_show_a_forged_tree(self):
+        self.contract.write_text("OWNS: src/\nMUST NOT TOUCH: nothing/here\n")
+        self.write({"scripts/verify": "exit 0\n"})
+        self.commit("neuter verify")
+        self.refused(self.guard(), "refused: scripts/verify: outside OWNS")
+        base_tree, head_tree = self.git("rev-parse", "main^{tree}"), self.git("rev-parse", "HEAD^{tree}")
+        raw = subprocess.run([*GIT, "cat-file", "tree", base_tree], cwd=self.repo, capture_output=True).stdout
+        padded = raw.replace(b"40000 scripts\0", b"040000 scripts\0")
+        self.assertNotEqual(padded, raw)
+
+        def git_in(data, *args):
+            r = subprocess.run([*GIT, *args], cwd=self.repo, capture_output=True, input=data)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout.decode().strip()
+        twin = git_in(padded, "hash-object", "-t", "tree", "-w", "--literally", "--stdin")
+        every = [line.split()[0] for line in self.git("rev-list", "--objects", "--all").splitlines()]
+        packs = self.repo / ".git/objects/pack"
+        real = git_in("".join(o + "\n" for o in every if o != base_tree).encode(), "pack-objects", str(packs / "pack"))
+        fake = git_in(f"{base_tree}\n{twin}\n".encode(), "pack-objects", str(packs / "pack"))
+        for loose in (self.repo / ".git/objects").glob("??/*"):
+            loose.chmod(0o644)
+            loose.unlink()
+        self.rename_in_idx(packs / f"pack-{fake}.idx", twin, head_tree)
+        for ext in ("pack", "idx"):
+            os.utime(packs / f"pack-{real}.{ext}", (1_000_000_000, 1_000_000_000))
+        r = self.guard()
+        self.assertIn(r.returncode, (64, 65), r.stdout + r.stderr)
+        self.assertNotIn("ok,", r.stdout)
+
+    def test_a_forged_ancestor_that_closes_a_commit_cycle_is_refused(self):
+        self.write({"src/a.py": "a1\n"})
+        base = self.commit("second base commit")
+        self.git("branch", "-f", "main", base)
+        wt = self.d / "wt"
+        self.git("worktree", "add", "-q", "-b", "feat", str(wt))
+        (wt / "scripts/verify").write_text("exit 0\n")
+        self.git("-C", str(wt), "commit", "-q", "-am", "neuter verify")
+        head = self.git("-C", str(wt), "rev-parse", "HEAD")
+        self.refused(self.guard(head=head), "refused: scripts/verify")
+        root = self.git("rev-parse", f"{base}~1")
+        self.forge(self.repo / ".git", root, self.git("commit-tree", f"{root}^{{tree}}", "-p", head, "-m", "base"))
+        self.unverified(self.guard(head=head))
+
+    def test_a_deleted_or_forged_contract_blob_at_the_merge_base_is_refused(self):
+        contract = self.widened_tracked_contract()
+        self.refused(self.guard(contract=contract), "contract differs from its copy")
+        blob = self.git("rev-parse", "main:docs/contract.md")
+        loose = self.repo / ".git/objects" / blob[:2] / blob[2:]
+        loose.chmod(0o644)
+        data = contract.read_bytes()
+        loose.write_bytes(zlib.compress(b"blob " + str(len(data)).encode() + b"\0" + data))
+        self.unverified(self.guard(contract=contract))
+        loose.unlink()
+        self.unverified(self.guard(contract=contract))
+
+    def test_a_head_tree_that_git_fsck_refuses_is_refused(self):
+        blob = bytes.fromhex(self.git("rev-parse", "HEAD:README.md"))
+        r = subprocess.run([*GIT, "hash-object", "-t", "tree", "-w", "--literally", "--stdin"], cwd=self.repo,
+                           capture_output=True, input=b"100644 a.txt\0" + blob + b"100644 a.txt\0" + blob)
+        head = self.git("commit-tree", r.stdout.decode().strip(), "-p", "HEAD", "-m", "duplicate entries")
+        self.unverified(self.guard(head=head))
+
+    def test_every_git_call_is_isolated_and_reads_come_from_the_verified_copy(self):
+        self.write({"src/a.py": "a2\n"})
+        self.commit("ok")
+        contract = self.repo / "docs/guide.md"
+        contract.write_text(CONTRACT)
+        shim, log = self.d / "bin", self.d / "git.log"
+        shim.mkdir()
+        (shim / "git").write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$GIT_ALLOW_PROTOCOL|$GIT_NO_LAZY_FETCH|$GIT_NO_REPLACE_OBJECTS|$GIT_GRAFT_FILE|"
+            f"$GIT_CONFIG_GLOBAL|$GIT_CONFIG_NOSYSTEM|$*\" >> '{log}'\nPATH='{os.environ['PATH']}' exec git \"$@\"\n")
+        (shim / "git").chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        r = self.guard("--allow-gate-edit", contract=contract, env={**env, "PATH": f"{shim}:{env['PATH']}"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = log.read_text().splitlines()
+        for call in calls:
+            self.assertTrue(call.startswith("file|1|1|/nonexistent/scope-guard-grafts|/dev/null|1|-C "), call)
+            for flag in ("core.fsmonitor=false", "core.quotepath=off", "core.commitGraph=false"):
+                self.assertIn(f"-c {flag} ", call)
+        [fetch] = [c for c in calls if " fetch " in c]
+        for flag in ("-c transfer.fsckObjects=true fetch", " --no-tags ", " --no-recurse-submodules ", f" -- {self.repo} "):
+            self.assertIn(flag, fetch)
+        self.assertNotIn("--depth", fetch)
+        reads = {word: [c for c in calls if f" {word} " in c] for word in ("merge-base", "diff", "ls-tree", "cat-file")}
+        for word, found in reads.items():
+            self.assertTrue(found, word)
+            for call in found:
+                self.assertIn("/copy.git -c ", call)
+        for flag in ("--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=none"):
+            self.assertIn(f" {flag} ", reads["diff"][0])
 
     def test_git_environment_of_the_caller_is_ignored(self):
         self.write({"src/a.py": "a2\n"})

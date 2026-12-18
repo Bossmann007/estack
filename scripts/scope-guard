@@ -7,15 +7,18 @@ thread can move a branch. More than one merge base (criss-cross history) or none
 Every path counts: added, changed, deleted, submodule pointers, and both sides of a rename (rename detection is
 off, so a rename is its old path deleted and its new path added). Runs git only; no network, no LLM.
 
-Every object the diff and the merge base depend on (the commits from <base> and <head> back to the merge base
-and their boundary parents, and every tree of <head> and of the merge base) is re-hashed, so an overwritten
-object is refused (tested with loose objects).
-That narrows, not closes, the gap: a thread that can write the object store can still forge state that this
-check does not read. scope-guard is a gate only when run in a clone the thread cannot write, fetched by sha as
-verify-at does; the main checkout of a thread's worktree shares its object store and does not qualify.
-The repo's own .git is writable by the thread under test, so git runs without global or system config, without
-grafts, replace refs, the commit-graph or lazy fetches from a promisor remote, with the diff options pinned, and a repo with core.worktree set or a
-shallow clone is refused. Run scope-guard from a trusted checkout, not the branch under test.
+The repo's own .git is writable by the thread under test, so nothing is decided from its object store. scope-guard
+makes an empty repo in a private temp dir, fetches <base> and <head> into it by id over the file transport only,
+with transfer.fsckObjects on, and runs merge-base, the diff and the contract lookup there. git names every
+fetched object by hashing its bytes and refuses a fetch that lacks an object the two commits reach, so a forged,
+swapped or missing object in <repo> (loose or packed), a graft, a replace ref or a commit-graph cannot change
+what is compared: the fetch fails or the true history arrives. A history with an object git fsck calls an error
+(a tree with duplicate entries, say) is refused too, and so is a shallow <repo>. The whole history of both
+commits is copied on every run.
+What stays open: a process of the same OS user can race the temp dir, swap the git on PATH or edit a contract
+kept where it can write. git runs without global or system config, without lazy fetches from a promisor remote,
+with the diff options pinned, and a repo with core.worktree set is refused. Run scope-guard from a trusted
+checkout, not the branch under test.
 
 The contract file is read once from the given path, never from the tree at <head>, and must not be a symlink.
 It holds an OWNS: line and a MUST NOT TOUCH: line, each followed on the same line by globs separated by commas,
@@ -24,38 +27,45 @@ another header: a line that is not a bullet and starts with upper-case words and
 Both sections must list at least one glob; prose before the first header is skipped, a bullet there is refused.
 A glob is a path relative to the repo root: * ? and [...] never match /, ** matches any number of whole
 directories and is allowed only as a whole segment, [!...] negates a class. In OWNS, a glob whose last
-segment has no wildcard also covers everything under it (scripts and scripts/ cover scripts/x) and src/* covers
-only the direct children of src; in MUST NOT TOUCH every glob also covers everything under what it matches, so
-src/* there protects src/locked/k.py too. A glob with whitespace, a backslash, an absolute path, an empty, . or .. segment, ** inside a
+segment has no wildcard also covers everything under it (scripts and scripts/ cover scripts/x), src/* covers
+only the direct children of src, and src/*/ covers only what lies under those children, never the file src/a.py;
+in MUST NOT TOUCH every glob also covers everything under what it matches, so src/* there protects
+src/locked/k.py too. A glob with whitespace, a backslash, an absolute path, an empty, . or .. segment, ** inside a
 segment, or a [...] class with / is refused, so prose in a section fails instead of matching nothing.
 
 A path is refused when no OWNS glob covers it, or when a MUST NOT TOUCH glob covers it. MUST NOT TOUCH is matched
-case-insensitively after Unicode NFC, since a case-insensitive checkout maps Scripts/X onto scripts/X.
+as written and also case-insensitively after Unicode NFC, since a case-insensitive checkout maps Scripts/X onto
+scripts/X; it covers at least every path the same glob covers in OWNS.
 Gate files are refused even when OWNS covers them (matched like MUST NOT TOUCH): the gates (scripts/verify,
 scope-guard, t3-claim, approval-receipt, safe-merge, verify-at), the checks scripts/verify and CI run
-(scripts/secret-scan.sh, skill-lint.py, text-lint.py, no-new-comments.py, validate-docs.py), the gitleaks
-config (.gitleaks.toml, .gitleaksignore), .github/, and the contract file when it sits inside the repo. Whether
-it sits inside is decided by file identity along the path as given; such a contract must also match its copy at
-the merge base (found case-insensitively) byte for byte (inside means along the path as given or along its
-real path), so an uncommitted edit cannot widen OWNS. A contract
+(scripts/secret-scan.sh, skill-lint.py, text-lint.py, no-new-comments.py, validate-docs.py), the tests of those
+gates and checks (tests/test_scope_guard.py and the like), the gitleaks config (.gitleaks.toml,
+.gitleaksignore), .github/, and the contract file when it sits inside the repo. It sits inside when a folder
+above it, along the path as given or along its real path, is the repo by file identity; each such folder gives
+one repo-relative name (a symlinked folder can give several). Every one of those names that is tracked at the
+merge base (found case-insensitively; two tracked paths that differ only by case or Unicode form are refused)
+must match the contract byte for byte, so an uncommitted edit cannot widen OWNS. A contract
 outside the repo is not pinned: keep it where the thread under test cannot write.
 --allow-gate-edit lifts only the gate rule, for a task whose subject is the gate itself, and prints a warning
 naming each gate file the diff touches.
 
-Exits 0 in scope, 65 naming each refused path, 64 for bad arguments, a bad contract or merge base, or an unsafe
-repo setting, 69 when git fails.
+Exits 0 in scope, 65 naming each refused path, 64 for bad arguments, a bad contract or merge base, an unsafe
+repo setting or a repo whose commits cannot be copied out with every object verified, 69 when git fails.
 """
-import hashlib
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import unicodedata
 
 GATES = ["scripts/verify", "scripts/scope-guard", "scripts/t3-claim", "scripts/approval-receipt",
          "scripts/safe-merge", "scripts/verify-at", "scripts/secret-scan.sh", "scripts/skill-lint.py",
          "scripts/text-lint.py", "scripts/no-new-comments.py", "scripts/validate-docs.py", ".gitleaks.toml",
-         ".gitleaksignore", ".github/"]
+         ".gitleaksignore", ".github/", "tests/test_scope_guard.py", "tests/test_t3_claim.py",
+         "tests/test_approval_receipt.py", "tests/test_safe_merge.py", "tests/test_verify_at.py",
+         "tests/test_skill_lint.py", "tests/test_skill_budget.py", "tests/test_text_lint.py",
+         "tests/test_no_new_comments.py", "tests/test_docs.py"]
 SECTIONS = {"OWNS": "owns", "MUST NOT TOUCH": "deny"}
 HEADER = re.compile(r"^(?:\*\*)?([A-Z][A-Z ]*[A-Z]|[A-Z])(?:\*\*)?:(?:\*\*)?(.*)$")
 BAD_GLOB = re.compile(r"[\s\x00-\x1f\x7f\\]")
@@ -119,8 +129,10 @@ def parse_contract(text, path):
 
 
 def glob_regex(glob, subtree=False):
-    subtree = subtree or glob.endswith("/") or not WILD.search(glob.rsplit("/", 1)[-1])
+    under = "/.*" if glob.endswith("/") else ""
     glob = glob.rstrip("/")
+    if subtree or not WILD.search(glob.rsplit("/", 1)[-1]):
+        under = "(?:/.*)?"
     out, i, n = [], 0, len(glob)
     while i < n:
         c = glob[i]
@@ -148,7 +160,7 @@ def glob_regex(glob, subtree=False):
         else:
             out.append(re.escape(c))
             i += 1
-    return "".join(out) + ("(?:/.*)?" if subtree else "")
+    return "".join(out) + under
 
 
 def fold(text):
@@ -159,14 +171,15 @@ def matcher(globs, folded):
     pats = []
     for g in globs:
         try:
-            pats.append((g, re.compile(glob_regex(fold(g) if folded else g, subtree=folded), re.S)))
+            pats.append((g, [re.compile(glob_regex(form, subtree=folded), re.S)
+                             for form in ((g, fold(g)) if folded else (g,))]))
         except re.error as e:
             fail(64, f"contract: bad glob {g!r}: {e}")
 
     def first(path):
-        key = fold(path) if folded else path
-        for glob, pat in pats:
-            if pat.fullmatch(key):
+        keys = (path, fold(path)) if folded else (path,)
+        for glob, forms in pats:
+            if any(pat.fullmatch(key) for pat, key in zip(forms, keys)):
                 return glob
         return None
     return first
@@ -175,7 +188,8 @@ def matcher(globs, folded):
 def git_env():
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
-               GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE="/nonexistent/scope-guard-grafts", GIT_NO_LAZY_FETCH="1")
+               GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE="/nonexistent/scope-guard-grafts", GIT_NO_LAZY_FETCH="1",
+               GIT_ALLOW_PROTOCOL="file")
     return env
 
 
@@ -190,9 +204,6 @@ def run_git(repo, *args):
 
 def git(repo, *args):
     r = run_git(repo, *args)
-    if r.returncode != 0 and b"hash mismatch" in r.stderr:
-        fail(64, f"an object does not hash to its id; the object store was tampered with: "
-                 f"{r.stderr.decode(errors='replace').strip()}")
     if r.returncode != 0:
         fail(69, f"git {' '.join(args)} failed: {r.stderr.decode(errors='replace').strip()}")
     return r.stdout
@@ -212,83 +223,54 @@ def check_repo(repo):
         fail(64, f"{repo} sets core.worktree; refusing a repo whose top can be redirected")
     if git(repo, "rev-parse", "--is-shallow-repository").decode().strip() != "false":
         fail(64, f"{repo} is a shallow clone; its .git/shallow can cut history, refusing")
-    top = git(repo, "rev-parse", "--show-toplevel").decode().strip()
+    top = git(repo, "rev-parse", "--show-toplevel").decode("utf-8", "surrogateescape").removesuffix("\n")
     if not os.path.samefile(top, repo):
         fail(64, f"repo must be the top of the checkout ({top}), got {repo}")
     return top
 
 
-def contract_in_repo(repo, contract):
-    return contract_as_given(repo, contract) or contract_as_given(repo, os.path.realpath(contract))
+def contract_names(repo, contract):
+    names = set()
+    for path in (os.path.abspath(contract), os.path.realpath(contract)):
+        parts = []
+        while os.path.dirname(path) != path:
+            parts.append(os.path.basename(path))
+            path = os.path.dirname(path)
+            try:
+                if os.path.samefile(path, repo):
+                    names.add("/".join(reversed(parts)))
+            except OSError:
+                break
+    return sorted(names)
 
 
-def contract_as_given(repo, contract):
-    parts = []
-    path = os.path.abspath(contract)
-    while True:
-        parent = os.path.dirname(path)
-        if parent == path:
-            return None
-        parts.append(os.path.basename(path))
-        path = parent
-        try:
-            if os.path.samefile(path, repo):
-                return "/".join(reversed(parts))
-        except OSError:
-            return None
-
-
-def tracked_as(repo, rel, merge_base):
-    want = fold(rel)
-    for name in git(repo, "ls-tree", "-r", "-z", "--name-only", merge_base, "--").split(b"\0"):
-        name = name.decode("utf-8", "surrogateescape")
-        if name and fold(name) == want:
-            return name
-    return None
-
-
-def contract_changed(repo, rel, merge_base, data):
-    name = tracked_as(repo, rel, merge_base)
-    r = run_git(repo, "cat-file", "blob", f"{merge_base}:{name}") if name else None
-    if r is None or r.returncode != 0:
-        print(f"scope-guard: notice: contract {rel} is in the repo but not tracked at {merge_base}; "
+def pinned_copies(work, names, merge_base):
+    tracked = [t.decode("utf-8", "surrogateescape")
+               for t in git(work, "ls-tree", "-r", "-z", "--name-only", merge_base, "--").split(b"\0") if t]
+    copies = {}
+    for name in names:
+        same = [t for t in tracked if fold(t) == fold(name)]
+        if len(same) > 1:
+            fail(64, f"contract {name}: {merge_base} tracks {len(same)} paths that differ only by case or Unicode "
+                     f"form ({', '.join(same)}); nothing says which one pins it")
+        if same:
+            copies[name] = git(work, "cat-file", "blob", f"{merge_base}:{same[0]}")
+    if names and not copies:
+        print(f"scope-guard: notice: contract {', '.join(names)} is in the repo but not tracked at {merge_base}; "
               f"nothing pins it", file=sys.stderr)
-        return False
-    return data != r.stdout
+    return copies
 
 
-def objects_read(repo, base, head, merge_base):
-    oids = {base.encode(), head.encode(), merge_base.encode()}
-    for line in git(repo, "rev-list", "--boundary", head, base, "^" + merge_base, "--").split():
-        oids.add(line.lstrip(b"-"))
-    for commit_id in (head, merge_base):
-        oids.add(git(repo, "rev-parse", "--verify", commit_id + "^{tree}").strip())
-        for entry in git(repo, "ls-tree", "-r", "-t", "-z", commit_id).split(b"\0"):
-            meta = entry.split(b"\t", 1)[0].split()
-            if len(meta) == 3 and meta[1] == b"tree":
-                oids.add(meta[2])
-    return sorted(o.decode() for o in oids)
-
-
-def check_objects(repo, oids):
-    cmd = ["git", "-C", repo, "-c", "core.commitGraph=false", "cat-file", "--batch"]
-    try:
-        r = subprocess.run(cmd, input="".join(o + "\n" for o in oids).encode(), capture_output=True, env=git_env())
-    except OSError as e:
-        fail(69, f"cannot run git: {e}")
+def verified_copy(top, base, head, folder):
+    work = os.path.join(folder, "copy.git")
+    git(folder, "init", "-q", "--bare", "--template=", work)
+    r = run_git(work, "-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-recurse-submodules",
+                "--no-write-fetch-head", "--no-auto-maintenance", "--", top, base, head)
     if r.returncode != 0:
-        fail(69, f"git cat-file --batch failed: {r.stderr.decode(errors='replace').strip()}")
-    out, pos = r.stdout, 0
-    for oid in oids:
-        end = out.index(b"\n", pos)
-        header = out[pos:end].split()
-        if len(header) != 3 or header[0].decode() != oid:
-            fail(64, f"object {oid} is missing or unreadable: {out[pos:end][:80]!r}")
-        kind, size = header[1], int(header[2])
-        body = out[end + 1:end + 1 + size]
-        pos = end + 1 + size + 1
-        if hashlib.sha1(kind + b" " + str(size).encode() + b"\0" + body).hexdigest() != oid:
-            fail(64, f"object {oid} does not hash to its id; the object store was tampered with")
+        fail(64, f"cannot copy {base} and {head} out of {top} with every object verified; its object store is "
+                 f"damaged or forged, or holds an object git fsck refuses: "
+                 f"{r.stderr.decode(errors='replace').strip()}")
+    return work
 
 
 def read_contract(path):
@@ -321,24 +303,30 @@ def main(argv):
     repo = check_repo(repo)
     commit(repo, base)
     commit(repo, head)
-    r = run_git(repo, "merge-base", "--all", base, head)
+    with tempfile.TemporaryDirectory(prefix="scope-guard.") as folder:
+        compare(repo, verified_copy(repo, base, head, folder), base, head, contract, data, owns, deny, allow_gate)
+
+
+def compare(repo, work, base, head, contract, data, owns, deny, allow_gate):
+    r = run_git(work, "merge-base", "--all", base, head)
     bases = r.stdout.decode(errors="replace").split() if r.returncode == 0 else []
     if len(bases) != 1 or not SHA.fullmatch(bases[0]):
         fail(64, f"{base} and {head} must have exactly one merge base, found {len(bases)}")
     merge_base = bases[0]
-    check_objects(repo, objects_read(repo, base, head, merge_base))
-    raw = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
+    raw = git(work, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
               "--ignore-submodules=none", "--name-only", "-z", merge_base, head, "--")
     paths = sorted({p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p})
     owned, denied = matcher(owns, False), matcher(deny, True)
     gate = matcher(GATES, True)
-    rel = contract_in_repo(repo, contract)
+    names = contract_names(repo, contract)
     refused, gate_hits = [], []
-    if rel and contract_changed(repo, rel, merge_base, data):
+    for name, copy in pinned_copies(work, names, merge_base).items():
+        if copy == data:
+            continue
         if allow_gate:
-            gate_hits.append(f"{rel} (working copy differs from {merge_base})")
+            gate_hits.append(f"{name} (working copy differs from {merge_base})")
         else:
-            refused.append(f"{rel}: contract differs from its copy at the merge base; "
+            refused.append(f"{name}: contract differs from its copy at the merge base; "
                            f"pass --allow-gate-edit only when the task is the gate")
     for path in paths:
         shown = path.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
@@ -349,7 +337,7 @@ def main(argv):
         if not owned(path):
             refused.append(f"{shown}: outside OWNS")
             continue
-        hit = gate(path) or (path if rel and fold(path) == fold(rel) else None)
+        hit = gate(path) or (path if fold(path) in map(fold, names) else None)
         if hit and not allow_gate:
             refused.append(f"{shown}: gate file ({hit}); pass --allow-gate-edit only when the task is the gate")
         elif hit:

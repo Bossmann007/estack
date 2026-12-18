@@ -71,4 +71,4 @@ User approved Phase 7 build. Reference for future sessions.
 - **scope-guard diffs from the merge-base**, not the two-dot `base..head`: the base moves while threads build, and a two-dot diff would blame a branch for every file master changed since it forked.
 - **Gate files need an explicit opt-in.** scope-guard refuses changes to the gate scripts, `.github/` and the contract even when OWNS lists them, because agents have been seen editing the check that blocked them. `--allow-gate-edit` is for a task whose subject is the gate, and it prints a warning.
 - **t3-claim over-refuses.** Two globs conflict unless their literal prefixes differ; that blocks some disjoint pairs (`src/*.py`, `src/*.md`) but never misses a shared path. Repos are keyed by git common dir so worktrees of one repo collide.
-- **approval-receipt is a record, not proof** (same limit as R1): it hashes the text it is given and requires that text to name the sha before it writes an approval file.
+- **approval-receipt is a record, not proof** (same limit as R1): it hashes the text it is given and requires that text to name the sha and the word APPROVE before it writes an approval file.

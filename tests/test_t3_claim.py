@@ -58,6 +58,15 @@ class Claims(unittest.TestCase):
         self.assertEqual(r.returncode, 65, r.stderr)
         self.assertIn("held by t1", r.stderr)
 
+    def test_repo_path_case_does_not_split_the_key(self):
+        upper = Path(str(self.repo).replace("/repo", "/REPO"))
+        if not upper.exists():
+            self.skipTest("case-sensitive file system")
+        self.ok("claim", "t1", str(self.repo), "src/a.py")
+        r = self.run_claim("claim", "t2", str(upper), "src/a.py")
+        self.assertEqual(r.returncode, 65, r.stderr)
+        self.assertIn("held by t1", r.stderr)
+
     def test_disjoint_claims_and_other_repos_pass(self):
         self.ok("claim", "t1", str(self.repo), "src/a/**")
         self.ok("claim", "t2", str(self.repo), "src/b/**", "docs/*.md")
@@ -143,7 +152,8 @@ class Claims(unittest.TestCase):
     def test_bad_arguments(self):
         cases = [[], ["claim", "t1", str(self.repo)], ["claim", "bad id", str(self.repo), "a.py"],
                  ["claim", "t1", str(self.repo), "/abs"], ["claim", "t1", str(self.repo), "../up"],
-                 ["claim", "t1", str(self.repo), "has space"], ["claim", "t1", str(self.d / "missing"), "a.py"],
+                 ["claim", "t1", str(self.repo), "has space"], ["claim", "t1", str(self.repo), "src//a.py"],
+                 ["claim", "t1", str(self.repo), "src/./a.py"], ["claim", "t1", str(self.repo), "./"], ["claim", "t1", str(self.d / "missing"), "a.py"],
                  ["release"], ["list", "x"], ["drop", "t1"]]
         for args in cases:
             with self.subTest(args):

@@ -9,8 +9,8 @@ same repo; it also refuses an id that already holds a claim. release drops the c
 line per claim: id, repo, UTC time, globs (tab separated).
 
 <repo> is a directory inside a git checkout. It is keyed by the real path of its git common dir, so every
-worktree of one repo shares one key. <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
-/, no .. segment, no whitespace); two globs overlap unless their literal prefixes (up to the first * ? or [),
+worktree of one repo shares one key (git reports it in the case the file system stores). <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
+/, no empty, . or .. segment, no whitespace); two globs overlap unless their literal prefixes (up to the first * ? or [),
 compared case-insensitively after Unicode NFC, differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
 conflict) but never misses a shared path.
 
@@ -59,7 +59,8 @@ def default_queue():
 def check_glob(glob):
     while glob.startswith("./"):
         glob = glob[2:]
-    if not glob or BAD_GLOB.search(glob) or glob.startswith("/") or ".." in glob.split("/"):
+    segments = glob.rstrip("/").split("/")
+    if not glob or BAD_GLOB.search(glob) or glob.startswith("/") or any(s in ("", ".", "..") for s in segments):
         fail(64, f"not a repo-relative glob: {glob!r}")
     return glob
 
@@ -79,13 +80,13 @@ def repo_key(repo):
         fail(64, f"repo must be a directory in a git checkout: {repo}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        r = subprocess.run(["git", "-C", repo, "rev-parse", "--git-common-dir"], capture_output=True, text=True,
-                           env=env, stdin=subprocess.DEVNULL)
+        r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
     except OSError as e:
         fail(69, f"cannot run git: {e}")
     if r.returncode != 0:
         fail(69, f"{repo} is not in a git checkout: {r.stderr.strip()}")
-    return os.path.realpath(os.path.join(repo, r.stdout.rstrip("\n")))
+    return os.path.realpath(r.stdout.rstrip("\n"))
 
 
 def lock(path):

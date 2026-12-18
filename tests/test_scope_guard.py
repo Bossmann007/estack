@@ -131,6 +131,29 @@ class ScopeGuard(unittest.TestCase):
         self.commit("contract")
         self.refused(self.guard(contract=contract), "refused: CONTRACT.md: gate file (CONTRACT.md)")
 
+    def test_uncommitted_edit_of_a_tracked_contract_is_refused(self):
+        contract = self.repo / "CONTRACT.md"
+        contract.write_text("OWNS: src/**\nMUST NOT TOUCH: nothing/here\n")
+        self.git("checkout", "-q", "main")
+        self.commit("contract on base")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main")
+        self.write({"README.md": "r2\n"})
+        self.commit("readme")
+        self.refused(self.guard(contract=contract), "refused: README.md: outside OWNS")
+        contract.write_text("OWNS: src/**, README.md\nMUST NOT TOUCH: nothing/here\n")
+        self.refused(self.guard(contract=contract), "refused: CONTRACT.md: contract differs from its copy")
+        r = self.guard("--allow-gate-edit", contract=contract)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("CONTRACT.md (working copy differs", r.stderr)
+
+    def test_unrelated_histories_have_no_merge_base(self):
+        self.git("checkout", "-q", "--orphan", "lone")
+        self.commit("lone")
+        r = self.guard(head="lone")
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn("no merge base", r.stderr)
+
     def test_base_that_moved_ahead_does_not_blame_this_branch(self):
         self.write({"src/a.py": "a2\n"})
         self.commit("mine")
@@ -194,7 +217,9 @@ class ScopeGuard(unittest.TestCase):
         cases = {"no owns": "MUST NOT TOUCH: x\n", "no deny": "OWNS: src/**\n",
                  "empty owns": "OWNS:\n\nsrc/**\nMUST NOT TOUCH: x\n",
                  "prose": "OWNS: their tests under the test folder\nMUST NOT TOUCH: x\n",
-                 "absolute": "OWNS: /etc/passwd\nMUST NOT TOUCH: x\n", "dotdot": "OWNS: ../other\nMUST NOT TOUCH: x\n"}
+                 "absolute": "OWNS: /etc/passwd\nMUST NOT TOUCH: x\n", "dotdot": "OWNS: ../other\nMUST NOT TOUCH: x\n",
+                 "double slash": "OWNS: src/**\nMUST NOT TOUCH: src//locked\n",
+                 "dot segment": "OWNS: src/**\nMUST NOT TOUCH: src/./locked\n"}
         for name, text in cases.items():
             with self.subTest(name):
                 self.contract.write_text(text)

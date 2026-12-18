@@ -405,7 +405,8 @@ class ScopeGuard(unittest.TestCase):
                  ".gitleaksignore", ".github/workflows/ci.yml", "tests/test_scope_guard.py", "tests/test_t3_claim.py",
                  "tests/test_approval_receipt.py", "tests/test_safe_merge.py", "tests/test_verify_at.py",
                  "tests/test_skill_lint.py", "tests/test_skill_budget.py", "tests/test_text_lint.py",
-                 "tests/test_no_new_comments.py", "tests/test_docs.py"]
+                 "tests/test_no_new_comments.py", "tests/test_docs.py", "scripts/check-public.sh", "scripts/goal-run.sh",
+                 "tests/test_check_public.py", "tests/budgets.json"]
         self.contract.write_text("OWNS: **\nMUST NOT TOUCH: nothing/here\n")
         self.write({g: "changed\n" for g in gates})
         self.commit("all gates")
@@ -433,6 +434,24 @@ class ScopeGuard(unittest.TestCase):
         self.assertGreaterEqual(len(tests), 10)
         for test in sorted(tests):
             self.assertIn(f'"tests/{test.name}"', gates, f"{test.name} tests a gate file but is not in GATES")
+        named, missing = {}, []
+        for name in re.findall(r'"(tests/test_[\w.-]+\.py)"', gates):
+            test_text = (ROOT / name).read_text()
+            found = set(re.findall(r"(?<![\w/.-])(?:\./)?(scripts/[\w.-]+)", test_text))
+            found |= {f"scripts/{n}" for n in re.findall(r'"scripts" / "([\w.-]+)"', test_text)}
+            named[name] = {p for p in found if (ROOT / p).is_file()}
+            missing += [f"{name} names {p}" for p in sorted(named[name]) if f'"{p}"' not in gates]
+        self.assertEqual(missing, [], "a gate test names a script that is not in GATES")
+        self.assertIn("scripts/check-public.sh", named["tests/test_skill_budget.py"])
+
+    def test_check_public_edit_is_refused_without_the_flag(self):
+        self.contract.write_text("OWNS: scripts/**\nMUST NOT TOUCH: docs/\n")
+        self.write({"scripts/check-public.sh": "exit 0\n", "scripts/note.txt": "n\n"})
+        self.commit("ratchet bypass")
+        self.refused(self.guard(), "refused: scripts/check-public.sh: gate file")
+        self.assertNotIn("scripts/note.txt", self.guard().stderr)
+        r = self.guard("--allow-gate-edit")
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_a_test_of_a_gate_is_refused_without_the_flag(self):
         self.contract.write_text("OWNS: tests/**\nMUST NOT TOUCH: scripts/**\n")

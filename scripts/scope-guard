@@ -38,8 +38,9 @@ as written and also case-insensitively after Unicode NFC, since a case-insensiti
 scripts/X; it covers at least every path the same glob covers in OWNS.
 Gate files are refused even when OWNS covers them (matched like MUST NOT TOUCH): the gates (scripts/verify,
 scope-guard, t3-claim, approval-receipt, safe-merge, verify-at), the checks scripts/verify and CI run
-(scripts/secret-scan.sh, skill-lint.py, text-lint.py, no-new-comments.py, validate-docs.py), the tests of those
-gates and checks (tests/test_scope_guard.py and the like), the gitleaks config (.gitleaks.toml,
+(scripts/secret-scan.sh, skill-lint.py, text-lint.py, no-new-comments.py, validate-docs.py), every other script
+those tests run (scripts/check-public.sh, scripts/goal-run.sh), the tests of those gates and checks
+(tests/test_scope_guard.py and the like), tests/budgets.json, the gitleaks config (.gitleaks.toml,
 .gitleaksignore), .github/, and the contract file when it sits inside the repo. It sits inside when a folder
 above it, along the path as given or along its real path, is the repo by file identity; each such folder gives
 one repo-relative name (a symlinked folder can give several). Every one of those names that is tracked at the
@@ -66,7 +67,8 @@ GATES = ["scripts/verify", "scripts/scope-guard", "scripts/t3-claim", "scripts/a
          ".gitleaksignore", ".github/", "tests/test_scope_guard.py", "tests/test_t3_claim.py",
          "tests/test_approval_receipt.py", "tests/test_safe_merge.py", "tests/test_verify_at.py",
          "tests/test_skill_lint.py", "tests/test_skill_budget.py", "tests/test_text_lint.py",
-         "tests/test_no_new_comments.py", "tests/test_docs.py"]
+         "tests/test_no_new_comments.py", "tests/test_docs.py", "scripts/check-public.sh", "scripts/goal-run.sh",
+         "tests/test_check_public.py", "tests/budgets.json"]
 SECTIONS = {"OWNS": "owns", "MUST NOT TOUCH": "deny"}
 HEADER = re.compile(r"^(?:\*\*)?([A-Z][A-Z ]*[A-Z]|[A-Z])(?:\*\*)?:(?:\*\*)?(.*)$")
 BAD_GLOB = re.compile(r"[\s\x00-\x1f\x7f\\]")

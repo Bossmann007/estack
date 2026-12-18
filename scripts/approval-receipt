@@ -5,8 +5,9 @@
 Records one reviewer verdict as one JSON line appended to <ledger>: reviewer, verdict, sha, message_id,
 text_sha256 (sha256 of the exact bytes of --text-file, - for stdin) and utc. The line is also printed.
 With --approval-file, it then writes the one line scripts/safe-merge reads: "<reviewer> APPROVE <sha40>" and a
-newline. That needs --verdict APPROVE and a verdict text that contains <sha40>, so an approval of another head
-is refused; an existing approval file is never overwritten.
+newline. That needs --verdict APPROVE and a verdict text that contains <sha40> and the word APPROVE, so an approval of
+another head is refused; an existing approval file is never overwritten. The text checks are a cross-check, not
+parsing: a text that says "do not APPROVE <sha40>" passes them.
 
 <sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
 printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
@@ -115,6 +116,8 @@ def main(argv):
             fail(65, f"an approval file needs --verdict APPROVE, got {a.verdict}")
         if a.sha.encode() not in text:
             fail(65, f"the verdict text does not contain {a.sha}; it may approve another head")
+        if not re.search(rb"\bAPPROVE\b", text):
+            fail(65, "the verdict text does not contain the word APPROVE")
         if os.path.lexists(a.approval_file):
             fail(65, f"approval file {a.approval_file} already exists; it is never overwritten")
         approval = f"{a.reviewer} APPROVE {a.sha}\n".encode()

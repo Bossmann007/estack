@@ -156,6 +156,40 @@ class ScopeGuard(unittest.TestCase):
         r = self.guard()
         self.refused(r, "refused: README.md: outside OWNS", "1 of 2 paths")
 
+    def test_repo_config_cannot_hide_a_submodule_or_narrow_the_diff(self):
+        sub = self.d / "sub"
+        self.git("init", "-q", str(sub), cwd=self.d)
+        self.git("-C", str(sub), "commit", "-q", "--allow-empty", "-m", "s1", cwd=self.d)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "vendor/sub")
+        self.commit("add sub")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "work")
+        self.git("checkout", "-q", "work")
+        self.git("-C", str(sub), "commit", "-q", "--allow-empty", "-m", "s2", cwd=self.d)
+        self.git("-C", "vendor/sub", "pull", "-q", "origin", "HEAD")
+        self.write({"src/a.py": "a2\n"})
+        self.commit("move gitlink")
+        self.git("config", "diff.ignoreSubmodules", "all")
+        self.git("config", "submodule.vendor/sub.ignore", "all")
+        self.git("config", "diff.relative", "true")
+        r = self.guard()
+        self.refused(r, "refused: vendor/sub: outside OWNS")
+        r = subprocess.run([str(SCRIPT), str(self.repo / "src"), "main", "HEAD", str(self.contract)],
+                           capture_output=True, text=True)
+        self.refused(r, "refused: vendor/sub: outside OWNS")
+
+    def test_character_classes_never_match_a_slash(self):
+        self.contract.write_text("OWNS: src[!x]a.py, src/[+-0]b.py\nMUST NOT TOUCH: nothing/here\n")
+        self.write({"src/a.py": "a2\n"})
+        self.commit("class")
+        self.refused(self.guard(), "refused: src/a.py: outside OWNS")
+        for bad in ["x[!]y", "x[a/b]y"]:
+            with self.subTest(bad):
+                self.contract.write_text(f"OWNS: {bad}\nMUST NOT TOUCH: n\n")
+                r = self.guard()
+                self.assertEqual(r.returncode, 64, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+
     def test_bad_contracts_fail_closed(self):
         cases = {"no owns": "MUST NOT TOUCH: x\n", "no deny": "OWNS: src/**\n",
                  "empty owns": "OWNS:\n\nsrc/**\nMUST NOT TOUCH: x\n",
@@ -174,9 +208,11 @@ class ScopeGuard(unittest.TestCase):
         self.assertIn("usage: scope-guard", r.stderr)
         r = self.guard(head="--output=/tmp/x")
         self.assertEqual(r.returncode, 64)
-        r = self.guard(head="no-such-ref")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("no-such-ref", r.stderr)
+        for head in ["no-such-ref", "HEAD:src", "a" * 40]:
+            with self.subTest(head):
+                r = self.guard(head=head)
+                self.assertEqual(r.returncode, 64, r.stderr)
+                self.assertIn(f"{head!r} is not a commit", r.stderr)
 
     def test_star_does_not_cross_a_slash(self):
         self.contract.write_text("OWNS: src/*.py\nMUST NOT TOUCH: nothing/here\n")

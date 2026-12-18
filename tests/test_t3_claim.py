@@ -52,6 +52,12 @@ class Claims(unittest.TestCase):
                 self.assertIn("held by t1", r.stderr)
         self.assertEqual([c["id"] for c in self.claims()], ["t1"])
 
+    def test_unicode_forms_of_one_name_overlap(self):
+        self.ok("claim", "t1", str(self.repo), "caf\u00e9/x.py")
+        r = self.run_claim("claim", "t2", str(self.repo), "cafe\u0301/x.py")
+        self.assertEqual(r.returncode, 65, r.stderr)
+        self.assertIn("held by t1", r.stderr)
+
     def test_disjoint_claims_and_other_repos_pass(self):
         self.ok("claim", "t1", str(self.repo), "src/a/**")
         self.ok("claim", "t2", str(self.repo), "src/b/**", "docs/*.md")
@@ -105,6 +111,15 @@ class Claims(unittest.TestCase):
             self.assertFalse(self.queue.exists())
         self.assertEqual(p.wait(timeout=10), 0)
         self.assertEqual(len(self.claims()), 1)
+
+    def test_unwritable_queue_dir_fails_cleanly(self):
+        self.queue.parent.mkdir(parents=True)
+        (self.queue.parent / "claims.json.lock").touch()
+        self.queue.parent.chmod(0o500)
+        self.addCleanup(self.queue.parent.chmod, 0o700)
+        r = self.run_claim("claim", "t1", str(self.repo), "a.py")
+        self.assertEqual(r.returncode, 66, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_broken_queue_is_never_rewritten(self):
         self.queue.parent.mkdir(parents=True)

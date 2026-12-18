@@ -2,16 +2,17 @@
 """usage: scope-guard [--allow-gate-edit] <repo> <base> <head> <contract-file>
 
 Fails when the diff from merge-base(<base>, <head>) to <head> touches a path the contract does not allow.
-Every path counts: added, changed, deleted, and both sides of a rename (rename detection is off, so a rename is
-its old path deleted and its new path added). Runs git only; no network, no LLM.
+Every path counts: added, changed, deleted, submodule pointers, and both sides of a rename (rename detection is
+off, so a rename is its old path deleted and its new path added). git runs without global or system config and with
+the diff options pinned, so repo config cannot hide a path. Runs git only; no network, no LLM.
 
 The contract file is read from the given path, never from the tree at <head>. It holds an OWNS: line and a
 MUST NOT TOUCH: line, each followed on the same line by globs separated by commas, and optionally by more lines
 of globs (one or more per line, "- " bullets and backticks allowed) until a blank line or another header line
 (an upper-case word or words followed by a colon, such as DONE WHEN:). Both sections must list at least one glob.
-A glob is a path relative to the repo root: * and ? never cross /, ** crosses it, [...] is a character class,
+A glob is a path relative to the repo root: * ? and [...] never match /, ** crosses it, [!...] negates a class,
 and every glob also covers everything under it (scripts/ and scripts both cover scripts/x). A glob with
-whitespace, an absolute path or a .. segment is refused, so prose in a section fails instead of matching nothing.
+whitespace, a backslash, an absolute path, a .. segment or a [...] class with / is refused, so prose in a section fails instead of matching nothing.
 
 A path is refused when no OWNS glob covers it, or when a MUST NOT TOUCH glob covers it. MUST NOT TOUCH is matched
 case-insensitively after Unicode NFC, since a case-insensitive checkout maps Scripts/X onto scripts/X.
@@ -116,9 +117,11 @@ def glob_regex(glob):
         elif c == "[" and "]" in glob[i + 2:]:
             end = glob.index("]", i + 2)
             body = glob[i + 1:end]
-            if body.startswith("!"):
-                body = "^" + body[1:]
-            out.append("[" + body.replace("\\", "\\\\") + "]")
+            negate = body.startswith("!")
+            body = body[1:] if negate else body
+            if not body or "/" in body or "[" in body:
+                fail(64, f"contract: unsupported character class in {glob!r}")
+            out.append("(?!/)[" + ("^" if negate else "") + body.replace("^", "\\^") + "]")
             i = end + 1
         else:
             out.append(re.escape(c))
@@ -131,7 +134,12 @@ def fold(text):
 
 
 def matcher(globs, folded):
-    pats = [(g, re.compile(glob_regex(fold(g) if folded else g), re.S)) for g in globs]
+    pats = []
+    for g in globs:
+        try:
+            pats.append((g, re.compile(glob_regex(fold(g) if folded else g), re.S)))
+        except re.error as e:
+            fail(64, f"contract: bad glob {g!r}: {e}")
 
     def first(path):
         key = fold(path) if folded else path
@@ -143,23 +151,30 @@ def matcher(globs, folded):
 
 
 def git_env():
-    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    return env
+
+
+def run_git(repo, *args):
+    cmd = ["git", "-C", repo, "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", *args]
+    try:
+        return subprocess.run(cmd, capture_output=True, env=git_env(), stdin=subprocess.DEVNULL)
+    except OSError as e:
+        fail(69, f"cannot run git: {e}")
 
 
 def git(repo, *args):
-    cmd = ["git", "-C", repo, "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", *args]
-    try:
-        r = subprocess.run(cmd, capture_output=True, env=git_env(), stdin=subprocess.DEVNULL)
-    except OSError as e:
-        fail(69, f"cannot run git: {e}")
+    r = run_git(repo, *args)
     if r.returncode != 0:
         fail(69, f"git {' '.join(args)} failed: {r.stderr.decode(errors='replace').strip()}")
     return r.stdout
 
 
 def commit(repo, rev):
-    out = git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}").decode().strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", out):
+    r = run_git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}")
+    out = r.stdout.decode(errors="replace").strip()
+    if r.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", out):
         fail(64, f"{rev!r} is not a commit in {repo}")
     return out
 
@@ -180,10 +195,13 @@ def main(argv):
         sys.exit(64)
     repo, base, head, contract = args
     owns, deny = parse_contract(contract)
+    if not os.path.isdir(repo):
+        fail(64, f"repo is not a directory: {repo}")
+    repo = git(repo, "rev-parse", "--show-toplevel").decode().strip()
     base_sha, head_sha = commit(repo, base), commit(repo, head)
     merge_base = git(repo, "merge-base", base_sha, head_sha).decode().strip()
-    raw = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z",
-              merge_base, head_sha, "--")
+    raw = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
+              "--ignore-submodules=none", "--name-only", "-z", merge_base, head_sha, "--")
     paths = sorted({p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p})
     owned, denied = matcher(owns, False), matcher(deny, True)
     gate = matcher(GATES + contract_gate(repo, contract), True)

@@ -72,6 +72,12 @@ class Receipt(unittest.TestCase):
         self.assertIn("does not contain", r.stderr)
         self.assertFalse(self.ledger.exists())
 
+    def test_approval_file_needs_the_word_approve_in_the_text(self):
+        r = receipt(self.d, text=f"REQUEST_CHANGES on {SHA}\n")
+        self.assertEqual(r.returncode, 65, r.stderr)
+        self.assertIn("word APPROVE", r.stderr)
+        self.assertFalse(self.ledger.exists())
+
     def test_existing_approval_file_is_never_overwritten(self):
         (self.d / "cr.txt").write_text("old\n")
         r = receipt(self.d)

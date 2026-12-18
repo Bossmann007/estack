@@ -11,7 +11,7 @@ line per claim: id, repo, UTC time, globs (tab separated).
 <repo> is a directory inside a git checkout. It is keyed by the real path of its git common dir, so every
 worktree of one repo shares one key. <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
 /, no .. segment, no whitespace); two globs overlap unless their literal prefixes (up to the first * ? or [),
-compared case-insensitively, differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
+compared case-insensitively after Unicode NFC, differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
 conflict) but never misses a shared path.
 
 The queue file is --queue, else $T3_CLAIM_QUEUE, else $XDG_STATE_HOME/estack/t3-claims.json with
@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 BAD_GLOB = re.compile(r"[\s\x00-\x1f\x7f\\]")
@@ -64,7 +65,8 @@ def check_glob(glob):
 
 
 def prefix(glob):
-    return glob[:WILD.search(glob).start()].casefold() if WILD.search(glob) else glob.casefold()
+    wild = WILD.search(glob)
+    return unicodedata.normalize("NFC", glob[:wild.start()] if wild else glob).casefold()
 
 
 def overlaps(a, b):
@@ -133,6 +135,13 @@ def load(path):
 
 
 def save(path, data):
+    try:
+        write_queue(path, data)
+    except OSError as e:
+        fail(66, f"cannot write queue {path}: {e}")
+
+
+def write_queue(path, data):
     folder = os.path.dirname(path)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".t3-claims.", suffix=".tmp")
     try:

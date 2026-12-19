@@ -13,14 +13,15 @@ TEXT = f"\n  APPROVE {SHA}  \nReviewed the head. No findings.\n"
 OTHER = "1" * 40
 
 
-def receipt(d, *extra, sha=SHA, verdict="APPROVE", reviewer="CR", text=TEXT, approval=True, message_id="msg-1"):
+def receipt(d, *extra, sha=SHA, verdict="APPROVE", reviewer="CR", text=TEXT, approval=True, message_id="msg-1",
+            timeout=None):
     text_file = Path(d) / "verdict.txt"
     text_file.write_text(text)
     args = ["--ledger", str(Path(d) / "ledger" / "receipts.jsonl"), "--reviewer", reviewer, "--verdict", verdict,
             "--sha", sha, "--message-id", message_id, "--text-file", str(text_file), *extra]
     if approval:
         args += ["--approval-file", str(Path(d) / f"{reviewer.lower()}.txt")]
-    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True)
+    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, timeout=timeout)
 
 
 class Receipt(unittest.TestCase):
@@ -334,15 +335,10 @@ class Receipt(unittest.TestCase):
                 self.refused_text(f"APPROVE {SHA}\nREJ{ch}ECT\n", "asks for changes")
 
     def test_a_long_run_of_blank_or_marker_lines_is_not_quadratic(self):
-        text = Path(self.d) / "long.txt"
         for filler in ["\n", "\n*", "\n \n", "\n>"]:
-            text.write_text(f"APPROVE {SHA}\n" + filler * 100000)
             with self.subTest(filler=repr(filler)):
-                r = subprocess.run([str(SCRIPT), "--ledger", str(self.ledger), "--reviewer", "CR", "--verdict", "APPROVE",
-                                    "--sha", SHA, "--message-id", "m", "--text-file", str(text)],
-                                   capture_output=True, text=True, timeout=15)
+                r = receipt(self.d, text=f"APPROVE {SHA}\n" + filler * 100000, approval=False, timeout=15)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.ledger.unlink()
 
     def test_blocked_inside_a_sentence_or_word_is_not_a_line_start(self):
         for later in ["Nothing is blocked.", "unblocked", "Blockedness is fine."]:
@@ -357,7 +353,9 @@ class Receipt(unittest.TestCase):
                 self.refused_text(f"APPROVE {SHA}\n{later}\n", "approves another id")
 
     def test_approve_does_not_reach_an_id_on_the_next_line(self):
-        self.accepted(f"APPROVE {SHA}\nI approve.\n{OTHER[:12]} was the base.\n")
+        for end in ["\n", "\r", "\u2028", "\u2029", "\x85", "\x0b", "\x0c"]:
+            with self.subTest(end=repr(end)):
+                self.accepted(f"APPROVE {SHA}\nI approve.{end}{OTHER[:12]} was the base.\n")
 
     def test_plain_text_and_negated_findings_still_pass(self):
         for text in [TEXT, f"APPROVE {SHA}\nResult: ok, no blocking finding.\n", f"APPROVE {SHA}\nFindings (none blocking)\n",

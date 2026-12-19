@@ -13,10 +13,13 @@ CODE_SUFFIXES = (".py", ".sh", ".ps1", ".js", ".mjs", ".ts")
 
 
 def gate_gaps(root, gates):
-    scripts = [p for p in (root / "scripts").rglob("*") if p.is_file()]
-    elsewhere = [p for p in root.rglob("*") if p.is_file() and p.suffix in CODE_SUFFIXES
-                 and p.relative_to(root).parts[0] not in ("scripts", "tests", ".git")]
-    candidates = {p.relative_to(root).as_posix(): p.name for p in scripts + elsewhere}
+    found = []
+    for top, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
+        found += [Path(top, n).relative_to(root) for n in names]
+    scripts = [p for p in found if p.parts[0] == "scripts"]
+    elsewhere = [p for p in found if p.suffix in CODE_SUFFIXES and p.parts[0] not in ("scripts", "tests")]
+    candidates = {p.as_posix(): p for p in scripts + elsewhere}
     gaps, named, seen = [], {}, set()
     queue = [g for g in gates if g.startswith("tests/") and g.endswith(".py")]
     while queue:
@@ -28,15 +31,17 @@ def gate_gaps(root, gates):
             gaps.append(f"{name} is in GATES but is not a file")
             continue
         text = (root / name).read_text()
-        named[name] = {rel for rel, base in candidates.items()
-                       if re.search(rf"(?<![\w.-]){re.escape(base)}(?![\w-])", text)}
-        gaps += [f"{name} names {rel}" for rel in sorted(named[name]) if rel not in gates]
         modules = set()
         for node in ast.walk(ast.parse(text)):
             if isinstance(node, ast.Import):
-                modules |= {a.name.split(".")[0] for a in node.names}
+                modules |= {a.name for a in node.names}
             elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                modules.add(node.module.split(".")[0])
+                modules |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
+        modules = {m.removeprefix("tests.") for m in modules} | {m.split(".")[0] for m in modules}
+        named[name] = {rel for rel, p in candidates.items()
+                       if re.search(rf"(?<![\w.-]){re.escape(p.name)}(?![\w-])", text)
+                       or (p.suffix == ".py" and p.stem in modules)}
+        gaps += [f"{name} names {rel}" for rel in sorted(named[name]) if rel not in gates]
         for module in sorted(modules):
             helper = f"tests/{module}.py"
             if (root / helper).is_file():
@@ -512,9 +517,12 @@ class ScopeGuard(unittest.TestCase):
             "f-string": 'NAME = "tokrep.py"\nP = f"scripts/{NAME}"\n',
             "outside scripts": 'P = "hooks/tokhook.py"\n',
             "import": "import helper_mod\n",
+            "import tests.x": "import tests.helper_mod\n",
+            "from tests import": "from tests import helper_mod\n",
+            "module name": 'import sys\nsys.path.insert(0, "scripts")\nimport tokrep\n',
         }
         for label, text in forms.items():
-            extra = {"tests/helper_mod.py": "x = 1\n"} if label == "import" else {}
+            extra = {"tests/helper_mod.py": "x = 1\n"} if "import" in label else {}
             gaps, _ = gate_gaps(self.collector_tree(text, **extra), {"tests/test_gate.py"})
             self.assertNotEqual(gaps, [], label)
         gaps, _ = gate_gaps(self.collector_tree('NAME = "tokrep.py"\nimport helper_mod\n',
@@ -532,9 +540,12 @@ class ScopeGuard(unittest.TestCase):
         self.assertEqual(gaps, [])
         self.assertEqual(named["tests/test_gate.py"], {"scripts/tokrep.py"})
 
-    def verify_tree(self, floor=1, **files):
+    def verify_tree(self, floor=1, helper=False, **files):
         root = self.d / "vtree"
         text = SCRIPT.read_text()
+        if helper:
+            text = text.replace('"tests/budgets.json"]', '"tests/budgets.json", "tests/gate_helper.py"]')
+            files = {"tests/gate_helper.py": "X = 1\n", **files}
         gate_tests = re.findall(r'"(tests/test_[\w.-]+\.py)"', text[text.index("GATES = ["):text.index("]", text.index("GATES = ["))])
         stub = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
         tree = {"scripts/scope-guard": text, "scripts/skill-lint.py": "\n", "scripts/text-lint.py": "\n",
@@ -573,6 +584,8 @@ class ScopeGuard(unittest.TestCase):
     def test_a_gate_test_imports_gate_modules_but_nothing_else_from_tests(self):
         stub = "import unittest\nimport {}\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
         r = self.verify_tree(**{"tests/test_safe_merge.py": stub.format("test_verify_at")})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.verify_tree(helper=True, **{"tests/test_safe_merge.py": stub.format("gate_helper")})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = self.verify_tree(**{"tests/test_safe_merge.py": stub.format("evil_mod"), "tests/evil_mod.py": "x = 1\n"})
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)

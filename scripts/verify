@@ -19,7 +19,7 @@ run_counted() {
 }
 
 gate_test() {
-  python3 -I - "$1" $gate_tests <<'PY'
+  python3 -I - "$1" $gate_modules <<'PY'
 import importlib.abc, importlib.util, os, runpy, sys
 
 allowed = {os.path.basename(p)[:-3]: os.path.abspath(p) for p in sys.argv[2:]}
@@ -37,15 +37,16 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 PY
 }
 
-gate_tests=$(python3 -I - <<'PY'
+gate_modules=$(python3 -I - <<'PY'
 import ast, pathlib
 
 tree = ast.parse(pathlib.Path("scripts/scope-guard").read_text())
 gates = next(ast.literal_eval(n.value) for n in tree.body
              if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "GATES")
-print("\n".join(g for g in gates if g.startswith("tests/test_") and g.endswith(".py")))
+print("\n".join(g for g in gates if g.startswith("tests/") and g.endswith(".py")))
 PY
 )
+gate_tests=$(printf '%s\n' "$gate_modules" | grep '^tests/test_' || true)
 [ -n "$gate_tests" ] || { echo "verify: scripts/scope-guard lists no gate test" >&2; exit 1; }
 
 # Skill quality: reports all skills, fails only for skills changed vs origin/master (docs/WORKFLOWS.md).

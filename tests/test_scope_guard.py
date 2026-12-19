@@ -1,12 +1,54 @@
 """scripts/scope-guard: refuses every path of merge-base(base, head)..head outside OWNS, inside MUST NOT TOUCH, or on a
 gate file without --allow-gate-edit, naming each one; both sides of a rename and deleted files count."""
-import hashlib, os, re, shutil, struct, subprocess, tempfile, unittest, zlib
+import ast, hashlib, os, re, shutil, struct, subprocess, tempfile, unittest, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/scope-guard"
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
 CONTRACT = "OWNS: src/**, docs/guide.md\nMUST NOT TOUCH: src/locked/, scripts/safe-merge\n"
+
+
+CODE_SUFFIXES = (".py", ".sh", ".ps1", ".js", ".mjs", ".ts")
+
+
+def gate_gaps(root, gates):
+    found = []
+    for top, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
+        found += [Path(top, n).relative_to(root) for n in names]
+    scripts = [p for p in found if p.parts[0] == "scripts"]
+    elsewhere = [p for p in found if p.suffix in CODE_SUFFIXES and p.parts[0] not in ("scripts", "tests")]
+    candidates = {p.as_posix(): p for p in scripts + elsewhere}
+    gaps, named, seen = [], {}, set()
+    queue = [g for g in gates if g.startswith("tests/") and g.endswith(".py")]
+    while queue:
+        name = queue.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        if not (root / name).is_file():
+            gaps.append(f"{name} is in GATES but is not a file")
+            continue
+        text = (root / name).read_text()
+        modules = set()
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                modules |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                modules |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
+        modules = {m.removeprefix("tests.") for m in modules} | {m.split(".")[0] for m in modules}
+        named[name] = {rel for rel, p in candidates.items()
+                       if re.search(rf"(?<![\w.-]){re.escape(p.name)}(?![\w-])", text)
+                       or (p.suffix == ".py" and p.stem in modules)}
+        gaps += [f"{name} names {rel}" for rel in sorted(named[name]) if rel not in gates]
+        for module in sorted(modules):
+            helper = f"tests/{module}.py"
+            if (root / helper).is_file():
+                if helper not in gates:
+                    gaps.append(f"{name} imports {helper}")
+                queue.append(helper)
+    return sorted(set(gaps)), named
 
 
 class ScopeGuard(unittest.TestCase):
@@ -223,6 +265,25 @@ class ScopeGuard(unittest.TestCase):
         r = self.guard()
         self.refused(r, "refused: README.md: outside OWNS", "1 refused; 2 paths")
 
+    def test_a_colon_without_a_space_does_not_end_the_section(self):
+        self.contract.write_text("OWNS: src/**\nMUST NOT TOUCH: src/locked/\nAPI:v1/x.py\nsrc/secret.py\n")
+        self.write({"src/secret.py": "s\n"})
+        self.commit("secret")
+        self.refused(self.guard(), "refused: src/secret.py: in MUST NOT TOUCH (src/secret.py)")
+
+    def test_a_header_needs_whitespace_or_the_end_of_the_line_after_its_colon(self):
+        self.write({"src/x.py": "x\n"})
+        self.commit("x")
+        for text in ("OWNS:\tsrc/**\nMUST NOT TOUCH:\tsrc/locked/\n", "OWNS:\n- src/**\nMUST NOT TOUCH:\n- src/locked/\n",
+                     "**OWNS:**\tsrc/**\n**MUST NOT TOUCH:**\n- src/locked/\n"):
+            self.contract.write_text(text)
+            r = self.guard()
+            self.assertEqual(r.returncode, 0, text + r.stderr)
+        self.contract.write_text("OWNS:src/**\nMUST NOT TOUCH: src/locked/\n")
+        r = self.guard()
+        self.assertEqual(r.returncode, 64, r.stderr)
+        self.assertIn("lists no OWNS globs", r.stderr)
+
     def test_repo_config_cannot_hide_a_submodule_or_narrow_the_diff(self):
         sub = self.d / "sub"
         self.git("init", "-q", str(sub), cwd=self.d)
@@ -434,15 +495,101 @@ class ScopeGuard(unittest.TestCase):
         self.assertGreaterEqual(len(tests), 10)
         for test in sorted(tests):
             self.assertIn(f'"tests/{test.name}"', gates, f"{test.name} tests a gate file but is not in GATES")
-        named, missing = {}, []
-        for name in re.findall(r'"(tests/test_[\w.-]+\.py)"', gates):
-            test_text = (ROOT / name).read_text()
-            found = set(re.findall(r"(?<![\w/.-])(?:\./)?(scripts/[\w.-]+)", test_text))
-            found |= {f"scripts/{n}" for n in re.findall(r'"scripts" / "([\w.-]+)"', test_text)}
-            named[name] = {p for p in found if (ROOT / p).is_file()}
-            missing += [f"{name} names {p}" for p in sorted(named[name]) if f'"{p}"' not in gates]
-        self.assertEqual(missing, [], "a gate test names a script that is not in GATES")
+        listed = set(re.findall(r'"([^"]+)"', gates))
+        missing, named = gate_gaps(ROOT, listed)
+        self.assertEqual(missing, [], "a gate test names a script or imports a tests/ module that is not in GATES")
         self.assertIn("scripts/check-public.sh", named["tests/test_skill_budget.py"])
+
+    def collector_tree(self, gate_text, **extra):
+        root = self.d / "tree"
+        files = {"scripts/tokrep.py": "x\n", "scripts/other.sh": "x\n", "hooks/tokhook.py": "x\n",
+                 "tests/test_gate.py": gate_text, **extra}
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        return root
+
+    def test_the_gate_collector_catches_every_way_a_gate_test_can_name_a_script(self):
+        forms = {
+            "Path": 'from pathlib import Path\nP = Path("scripts", "tokrep.py")\n',
+            "join": 'import os\nP = os.path.join("scripts", "tokrep.py")\n',
+            "variable": 'NAME = "tokrep.py"\n',
+            "f-string": 'NAME = "tokrep.py"\nP = f"scripts/{NAME}"\n',
+            "outside scripts": 'P = "hooks/tokhook.py"\n',
+            "import": "import helper_mod\n",
+            "import tests.x": "import tests.helper_mod\n",
+            "from tests import": "from tests import helper_mod\n",
+            "module name": 'import sys\nsys.path.insert(0, "scripts")\nimport tokrep\n',
+        }
+        for label, text in forms.items():
+            extra = {"tests/helper_mod.py": "x = 1\n"} if "import" in label else {}
+            gaps, _ = gate_gaps(self.collector_tree(text, **extra), {"tests/test_gate.py"})
+            self.assertNotEqual(gaps, [], label)
+        gaps, _ = gate_gaps(self.collector_tree('NAME = "tokrep.py"\nimport helper_mod\n',
+                                                **{"tests/helper_mod.py": "import deeper\n",
+                                                   "tests/deeper.py": 'S = "other.sh"\n'}),
+                            {"tests/test_gate.py"})
+        self.assertEqual(gaps, ["tests/deeper.py names scripts/other.sh", "tests/helper_mod.py imports tests/deeper.py",
+                                "tests/test_gate.py imports tests/helper_mod.py",
+                                "tests/test_gate.py names scripts/tokrep.py"])
+
+    def test_the_gate_collector_is_quiet_when_every_named_script_and_helper_is_listed(self):
+        root = self.collector_tree('NAME = "tokrep.py"\nimport helper_mod\nimport os\n',
+                                   **{"tests/helper_mod.py": "x = 1\n"})
+        gaps, named = gate_gaps(root, {"tests/test_gate.py", "tests/helper_mod.py", "scripts/tokrep.py"})
+        self.assertEqual(gaps, [])
+        self.assertEqual(named["tests/test_gate.py"], {"scripts/tokrep.py"})
+
+    def verify_tree(self, floor=1, helper=False, **files):
+        root = self.d / "vtree"
+        text = SCRIPT.read_text()
+        if helper:
+            text = text.replace('"tests/budgets.json"]', '"tests/budgets.json", "tests/gate_helper.py"]')
+            files = {"tests/gate_helper.py": "X = 1\n", **files}
+        gate_tests = re.findall(r'"(tests/test_[\w.-]+\.py)"', text[text.index("GATES = ["):text.index("]", text.index("GATES = ["))])
+        stub = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+        tree = {"scripts/scope-guard": text, "scripts/skill-lint.py": "\n", "scripts/text-lint.py": "\n",
+                "scripts/no-new-comments.py": "\n", "scripts/secret-scan.sh": "#!/bin/sh\nexit 0\n",
+                "scripts/verify": (ROOT / "scripts/verify").read_text().replace("MIN_TESTS=500", f"MIN_TESTS={floor}"),
+                **{g: stub for g in gate_tests}, **files}
+        for name, body in tree.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(body)
+            (root / name).chmod(0o755 if name.startswith("scripts/") else 0o644)
+        return subprocess.run(["bash", str(root / "scripts/verify")], capture_output=True, text=True,
+                              env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+
+    def test_verify_goes_green_on_a_healthy_tree_and_shows_the_counts(self):
+        r = self.verify_tree()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Ran 1 test in", r.stdout)
+        self.assertIn("Ran 11 tests in", r.stdout)
+
+    def test_verify_fails_when_an_owned_test_file_ends_the_run_with_exit_zero(self):
+        for name in ("tests/test_merge_mcp.py", "tests/test_000.py"):
+            r = self.verify_tree(**{name: "import os\nos._exit(0)\n"})
+            self.assertEqual(r.returncode, 1, name + r.stdout + r.stderr)
+            self.assertIn("python3 -I -m unittest discover -s tests' did not report 'Ran N tests'", r.stderr)
+
+    def test_verify_fails_when_the_discovered_tests_fall_below_the_floor(self):
+        r = self.verify_tree(floor=12)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("N >= 12", r.stderr)
+
+    def test_verify_fails_when_a_gate_test_runs_no_test(self):
+        r = self.verify_tree(**{"tests/test_docs.py": "import unittest\n"})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("gate_test tests/test_docs.py' did not report", r.stderr)
+
+    def test_a_gate_test_imports_gate_modules_but_nothing_else_from_tests(self):
+        stub = "import unittest\nimport {}\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+        r = self.verify_tree(**{"tests/test_safe_merge.py": stub.format("test_verify_at")})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.verify_tree(helper=True, **{"tests/test_safe_merge.py": stub.format("gate_helper")})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.verify_tree(**{"tests/test_safe_merge.py": stub.format("evil_mod"), "tests/evil_mod.py": "x = 1\n"})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("No module named 'evil_mod'", r.stdout)
 
     def test_check_public_edit_is_refused_without_the_flag(self):
         self.contract.write_text("OWNS: scripts/**\nMUST NOT TOUCH: docs/\n")
@@ -465,6 +612,7 @@ class ScopeGuard(unittest.TestCase):
         verify = (ROOT / "scripts/verify").read_text()
         for check in ("skill-lint.py", "text-lint.py", "no-new-comments.py", "secret-scan.sh"):
             self.assertLess(verify.index(check), verify.index("unittest discover"), check)
+            self.assertLess(verify.index(check), verify.index("run_counted 1 gate_test"), check)
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertLess(ci.index("validate-docs.py"), ci.index("./scripts/verify"))
 

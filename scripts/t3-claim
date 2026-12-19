@@ -12,16 +12,20 @@ line per claim: id, repo, UTC time, globs (tab separated).
 worktree of one repo shares one key (git reports it in the case the file system stores). <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
 /, no empty, . or .. segment, no whitespace, ** only as a whole segment; a trailing / is dropped, as
 scope-guard reads src/ and src alike); two globs overlap unless their literal prefixes (up to the first * ? or [),
-compared case-insensitively after Unicode NFD (decomposed before the cut, so a base letter before a wildcard meets
-its accented forms; accents right before the wildcard are left out of the prefix, since NFD may reorder them with
-what the wildcard matches), differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
-conflict) but never misses a shared path.
+compared case-insensitively, differ before the shorter one ends. A glob is decomposed (NFD) and cut at the wildcard
+first, so a base letter before a wildcard meets its accented forms, and the accents right before the wildcard are
+left out of the prefix, since NFD may reorder them with what the wildcard matches; only then is the prefix
+case-folded (folding first would turn a combining mark such as U+0345 into a letter and open a gap). That
+over-refuses (src/*.py and src/*.md conflict) but never misses a shared path.
 
 The queue file is --queue, else $T3_CLAIM_QUEUE, else $XDG_STATE_HOME/estack/t3-claims.json with
 XDG_STATE_HOME defaulting to ~/.local/state. Use one queue for every thread on the machine. Each change runs
 under an exclusive flock on <queue>.lock (waits up to 30 s) and replaces the queue by temp file, fsync and rename,
 so two claims at once cannot both win. A queue that is not valid JSON of the expected shape is never rewritten.
 Claims do not expire: release them when the thread's PR is merged or abandoned.
+Claims are advisory, a coordination aid and not access control: <id> is free text chosen by the caller and every
+caller is the same OS user, so release drops the claim of any id without checking who made it, and nothing stops
+a thread from editing a file it did not claim.
 
 Exits 0 ok, 64 bad arguments, 65 refused (overlap, id in use, no such claim), 66 unreadable or invalid queue,
 69 git failed, 75 lock timeout.
@@ -70,14 +74,14 @@ def check_glob(glob):
 
 
 def prefix(glob):
-    folded = unicodedata.normalize("NFD", unicodedata.normalize("NFD", glob).casefold())
-    wild = WILD.search(folded)
-    if not wild:
-        return folded
-    cut = wild.start()
-    while cut and unicodedata.combining(folded[cut - 1]):
-        cut -= 1
-    return folded[:cut]
+    decomposed = unicodedata.normalize("NFD", glob)
+    wild = WILD.search(decomposed)
+    cut = len(decomposed)
+    if wild:
+        cut = wild.start()
+        while cut and unicodedata.combining(decomposed[cut - 1]):
+            cut -= 1
+    return decomposed[:cut].casefold()
 
 
 def overlaps(a, b):

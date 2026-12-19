@@ -7,13 +7,21 @@ text_sha256 (sha256 of the exact bytes of --text-file, - for stdin) and utc. The
 With --approval-file, it then writes the one line scripts/safe-merge reads: "<reviewer> APPROVE <sha40>" and a
 newline. That needs --verdict APPROVE; an existing approval file is never overwritten.
 --verdict APPROVE, with or without --approval-file, needs a verdict text whose first non-empty line (lines end
-at a newline only), stripped, is exactly "APPROVE <sha40>", and that nowhere says CHANGES NEEDED, REQUESTED or
-REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE, NOT or CANNOT APPROVE(D), or Status: or
-Verdict: followed by blocked, partial, inconclusive, failed or issues, and that approves no other hex id (a
-prefix of <sha40> is the same id). The phrases match in any case, singular or plural, joined by whitespace, _,
--, Markdown marks or nothing, after Unicode NFKC, without format characters such as zero-width spaces, and with
-the common Cyrillic and Greek lookalike letters read as Latin. The text checks are a cross-check, not parsing: a
-text that starts with that line and then argues against it in other words still passes them.
+at a newline only), stripped, is exactly "APPROVE <sha40>". That line is the guarantee. The rest of the text goes
+through a fixed list of phrases that refuse it, a cross-check and not parsing: CHANGES NEEDED, REQUESTED or
+REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE or DON'T MERGE, NOT or CANNOT APPROVE(D); a
+Status, Verdict, Result or Unblock field (also a Markdown table row) whose value is blocked, partial,
+inconclusive, fail, failure, failed or issue(s), also in quotes or brackets; a line that starts with BLOCKED
+(after Markdown marks); and APPROVE, APPROVED, APPROVES or APPROVING followed on the same line, after any
+non-alphanumerics, by a hex id of 7 or more characters (a word of digits counts) that is not a prefix of <sha40>.
+For these two rules a line also ends at a lone CR, VT, FF, NEL, U+2028 or U+2029. The phrases match in any
+case, singular or plural, joined by whitespace, _, -, en and em dashes, ~, Markdown marks or nothing, with
+word boundaries that treat _ as a separator, after Unicode NFKC, without format and control characters and other
+default ignorable code points (zero-width spaces, U+034F, variation selectors, Hangul fillers) and with the common
+Cyrillic and Greek lookalike letters read as Latin. Free prose is out of scope: a text that starts with the
+exact line and then argues against it in other words ("please fix the lock first", "I would not merge this")
+still passes, and the list over-refuses: "Result: issue-free", "Status: fail-safe holds" and a table header
+"| Verdict | Issues |" are refused, and so are identifiers such as do_not_merge, since _ separates words.
 
 <sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
 printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
@@ -24,7 +32,7 @@ ledger is opened, so an approval folder that is missing or not writable leaves n
 The receipt is a record, not proof: whoever runs this script chooses the text it hashes.
 
 Exits 0 ok, 64 bad arguments, 65 refused (an approval file without APPROVE, an APPROVE whose text does not start
-with APPROVE <sha40> or asks for changes, approval file exists),
+with APPROVE <sha40> or hits the phrase list above, approval file exists),
 66 cannot read the text or write the ledger or the approval file.
 """
 import argparse
@@ -41,12 +49,26 @@ import unicodedata
 SHA = re.compile(r"[0-9a-f]{40}")
 VERDICT = re.compile(r"[A-Z_]{2,32}")
 MESSAGE_ID = re.compile(r"[\x21-\x7e]{1,256}")
-JOIN = r"[\s*`_~-]*"
+MARKS = r"\s*`_~"
+DASHES = r"\u2013\u2014-"
+JOIN = rf"[{MARKS}{DASHES}]*"
+START = r"(?<![^\W_])"
+END = r"(?![^\W_])"
+VALUE_PAD = rf"{MARKS}|:=\"'\u2018-\u201d()\[\]<>{DASHES}"
+FIELD = r"(?:status|verdict|result|unblock)"
+BAD_VALUE = r"(?:blocked|partial|inconclusive|fail(?:ed|ure)?|issues?)"
+APOSTROPHE = "['\u2018\u2019\u02bc`]?"
 CHANGES = re.compile(
-    rf"(?i)\b(?:changes?{JOIN}(?:needed|requested|required)|needs?{JOIN}changes?|request(?:ed|s|ing)?{JOIN}changes?|"
-    rf"reject(?:ed|s)?|(?:do{JOIN}not|don'?t){JOIN}merge|(?:can)?not{JOIN}approved?|"
-    r"(?:status|verdict)[\s*`_]*[:=\u2013\u2014-][\s*`_]*(?:blocked|partial|inconclusive|failed|issues))\b")
-OTHER_APPROVE = re.compile(r"(?i)\bapprove[\s*`_:-]+([0-9a-f]{7,})")
+    rf"(?i){START}(?:changes?{JOIN}(?:needed|requested|required)|needs?{JOIN}changes?|request(?:ed|s|ing)?{JOIN}changes?|"
+    rf"reject(?:ed|s)?|(?:do{JOIN}not|don{APOSTROPHE}t){JOIN}merge|(?:can)?not{JOIN}approved?|"
+    rf"{FIELD}[{MARKS}]*[:=|{DASHES}][{VALUE_PAD}]*{BAD_VALUE}){END}")
+LINE_END = r"\n\r\x0b\x0c\x85\u2028\u2029"
+LINE_START = rf"(?:^|(?<=[{LINE_END}]))"
+BLOCKED_LINE = re.compile(rf"(?i){LINE_START}(?:[^\S{LINE_END}]|[*`_~>#|+{DASHES}])*blocked{END}")
+OTHER_APPROVE = re.compile(rf"(?i){START}approv(?:e[sd]?|ing)(?:[^\w{LINE_END}]|_)+([0-9a-f]{{7,}}){END}")
+DEFAULT_IGNORABLE = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\ufe00-\ufe0f\ufff0-\ufff8"
+    "\U000e0000-\U000e0fff]")
 LOOKALIKES = str.maketrans(
     "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0405\u0406\u0408"
     "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0455\u0456\u0458\u0501"
@@ -143,7 +165,8 @@ def publish(tmp, path):
 
 def plain(text):
     text = unicodedata.normalize("NFKC", text)
-    return "".join(c for c in text if unicodedata.category(c) != "Cf").translate(LOOKALIKES)
+    text = "".join(c for c in text if c.isspace() or unicodedata.category(c) not in ("Cf", "Cc"))
+    return DEFAULT_IGNORABLE.sub("", text).translate(LOOKALIKES)
 
 
 def check_text(sha, text):
@@ -151,7 +174,7 @@ def check_text(sha, text):
     if first != f"APPROVE {sha}".encode():
         fail(65, f"the verdict text must start with the line APPROVE {sha}, got {first[:120]!r}")
     words = plain(text.decode("utf-8", "replace"))
-    asked = CHANGES.search(words)
+    asked = CHANGES.search(words) or BLOCKED_LINE.search(words)
     if asked:
         fail(65, f"the verdict text asks for changes: {asked.group(0)!r}")
     others = sorted({m.lower() for m in OTHER_APPROVE.findall(words) if not sha.startswith(m.lower())})

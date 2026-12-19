@@ -68,6 +68,36 @@ class Claims(unittest.TestCase):
                 self.assertIn(f"held by a{i}", r.stderr)
                 self.ok("release", f"a{i}")
 
+    def test_a_casefold_that_makes_a_combining_mark_a_letter_does_not_open_a_gap(self):
+        for i, (held, asked) in enumerate([("\u1f80*", "\u1f80\u0301.txt"), ("\u1fb3*", "\u1fb4"),
+                                           ("\u1f80\u0301.txt", "\u1f80*"), ("\u1fb4", "\u1fb3*"),
+                                           ("\u1fb3?x", "\u1fb3\u0301y")]):
+            with self.subTest(held=held, asked=asked):
+                self.ok("claim", f"a{i}", str(self.repo), held)
+                r = self.run_claim("claim", f"b{i}", str(self.repo), asked)
+                self.assertEqual(r.returncode, 65, r.stdout + r.stderr)
+                self.assertIn(f"held by a{i}", r.stderr)
+                self.ok("release", f"a{i}")
+
+    def test_a_symlinked_repo_path_is_keyed_by_its_real_path(self):
+        link = self.d / "link"
+        link.symlink_to(self.repo)
+        self.ok("claim", "t1", str(link), "src/a.py")
+        self.assertEqual(self.claims()[0]["repo"], os.path.realpath(self.repo / ".git"))
+        r = self.run_claim("claim", "t2", str(self.repo), "src/a.py")
+        self.assertEqual(r.returncode, 65, r.stderr)
+
+    def test_the_key_is_the_real_path_even_when_git_prints_a_symlinked_one(self):
+        link = self.d / "link"
+        link.symlink_to(self.repo)
+        stub = self.d / "bin"
+        stub.mkdir()
+        (stub / "git").write_text(f"#!/bin/sh\necho '{link}/.git'\n")
+        (stub / "git").chmod(0o755)
+        env = {**self.env, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"}
+        self.ok("claim", "t1", str(self.repo), "src/a.py", env=env)
+        self.assertEqual(self.claims()[0]["repo"], os.path.realpath(self.repo / ".git"))
+
     def test_a_symlinked_lock_is_refused(self):
         self.queue.parent.mkdir(parents=True)
         target = self.d / "elsewhere.lock"

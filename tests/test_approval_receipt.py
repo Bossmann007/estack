@@ -321,6 +321,29 @@ class Receipt(unittest.TestCase):
             with self.subTest(sep=repr(sep)):
                 self.refused_text(f"APPROVE {SHA}\nLooks fine.{sep}BLOCKED\n", "asks for changes")
 
+    def test_a_value_in_quotes_or_brackets_is_still_the_value(self):
+        for later in ['Status: "blocked"', "Status: (blocked)", "Result: [failed]", "Status: \u201cblocked\u201d",
+                      "Verdict: 'issues'", "| Status | <blocked> |"]:
+            with self.subTest(later):
+                self.refused_text(f"APPROVE {SHA}\n{later}\n", "asks for changes")
+
+    def test_control_characters_do_not_hide_a_phrase(self):
+        for ch in ["\x00", "\x7f", "\x1b", "\x01", "\x9f"]:
+            with self.subTest(ch=repr(ch)):
+                self.refused_text(f"APPROVE {SHA}\nCHANGES{ch}NEEDED\n", "asks for changes")
+                self.refused_text(f"APPROVE {SHA}\nREJ{ch}ECT\n", "asks for changes")
+
+    def test_a_long_run_of_blank_or_marker_lines_is_not_quadratic(self):
+        text = Path(self.d) / "long.txt"
+        for filler in ["\n", "\n*", "\n \n", "\n>"]:
+            text.write_text(f"APPROVE {SHA}\n" + filler * 100000)
+            with self.subTest(filler=repr(filler)):
+                r = subprocess.run([str(SCRIPT), "--ledger", str(self.ledger), "--reviewer", "CR", "--verdict", "APPROVE",
+                                    "--sha", SHA, "--message-id", "m", "--text-file", str(text)],
+                                   capture_output=True, text=True, timeout=15)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.ledger.unlink()
+
     def test_blocked_inside_a_sentence_or_word_is_not_a_line_start(self):
         for later in ["Nothing is blocked.", "unblocked", "Blockedness is fine."]:
             with self.subTest(later):

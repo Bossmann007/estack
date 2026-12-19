@@ -11,15 +11,16 @@ at a newline only), stripped, is exactly "APPROVE <sha40>". That line is the gua
 through a fixed list of phrases that refuse it, a cross-check and not parsing: CHANGES NEEDED, REQUESTED or
 REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE or DON'T MERGE, NOT or CANNOT APPROVE(D); a
 Status, Verdict, Result or Unblock field (also a Markdown table row) whose value is blocked, partial,
-inconclusive, fail, failed or issue(s); a line that starts with BLOCKED (after Markdown marks; a line also
-ends at a lone CR, U+2028 or U+2029 here); and APPROVE, APPROVED or APPROVES followed on the same line, after any
-non-alphanumerics, by a hex id of 7 or more characters that is not a prefix of <sha40>. The phrases match in any
+inconclusive, fail, failure, failed or issue(s), also in quotes or brackets; a line that starts with BLOCKED
+(after Markdown marks; a line also ends at a lone CR, VT, FF, NEL, U+2028 or U+2029 here); and APPROVE, APPROVED,
+APPROVES or APPROVING followed on the same line, after any non-alphanumerics, by a hex id of 7 or more characters
+(a word of digits counts) that is not a prefix of <sha40>. The phrases match in any
 case, singular or plural, joined by whitespace, _, -, en and em dashes, ~, Markdown marks or nothing, with
-word boundaries that treat _ as a separator, after Unicode NFKC, without format characters and other default
-ignorable code points (zero-width spaces, U+034F, variation selectors, Hangul fillers) and with the common
+word boundaries that treat _ as a separator, after Unicode NFKC, without format and control characters and other
+default ignorable code points (zero-width spaces, U+034F, variation selectors, Hangul fillers) and with the common
 Cyrillic and Greek lookalike letters read as Latin. Free prose is out of scope: a text that starts with the
 exact line and then argues against it in other words ("please fix the lock first", "I would not merge this")
-still passes.
+still passes, and the list over-refuses ("Result: issue-free" or "Status: fail-safe holds" are refused).
 
 <sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
 printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
@@ -52,15 +53,17 @@ DASHES = r"\u2013\u2014-"
 JOIN = rf"[{MARKS}{DASHES}]*"
 START = r"(?<![^\W_])"
 END = r"(?![^\W_])"
+VALUE_PAD = rf"{MARKS}|:=\"'\u2018-\u201d()\[\]<>{DASHES}"
 FIELD = r"(?:status|verdict|result|unblock)"
 BAD_VALUE = r"(?:blocked|partial|inconclusive|fail(?:ed|ure)?|issues?)"
 APOSTROPHE = "['\u2018\u2019\u02bc\u00b4`]?"
 CHANGES = re.compile(
     rf"(?i){START}(?:changes?{JOIN}(?:needed|requested|required)|needs?{JOIN}changes?|request(?:ed|s|ing)?{JOIN}changes?|"
     rf"reject(?:ed|s)?|(?:do{JOIN}not|don{APOSTROPHE}t){JOIN}merge|(?:can)?not{JOIN}approved?|"
-    rf"{FIELD}[{MARKS}]*[:=|{DASHES}][{MARKS}|:={DASHES}]*{BAD_VALUE}){END}")
-LINE_START = r"(?:^|(?<=[\n\r\x0b\x0c\x85\u2028\u2029]))"
-BLOCKED_LINE = re.compile(rf"(?i){LINE_START}[\s*`_~>#|+{DASHES}]*blocked{END}")
+    rf"{FIELD}[{MARKS}]*[:=|{DASHES}][{VALUE_PAD}]*{BAD_VALUE}){END}")
+LINE_END = r"\n\r\x0b\x0c\x85\u2028\u2029"
+LINE_START = rf"(?:^|(?<=[{LINE_END}]))"
+BLOCKED_LINE = re.compile(rf"(?i){LINE_START}(?:[^\S{LINE_END}]|[*`_~>#|+{DASHES}])*blocked{END}")
 OTHER_APPROVE = re.compile(rf"(?i){START}approv(?:e[sd]?|ing)(?:[^\w\r\n]|_)+([0-9a-f]{{7,}})")
 DEFAULT_IGNORABLE = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\ufe00-\ufe0f\ufff0-\ufff8"
@@ -161,7 +164,7 @@ def publish(tmp, path):
 
 def plain(text):
     text = unicodedata.normalize("NFKC", text)
-    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    text = "".join(c for c in text if c.isspace() or unicodedata.category(c) not in ("Cf", "Cc"))
     return DEFAULT_IGNORABLE.sub("", text).translate(LOOKALIKES)
 
 

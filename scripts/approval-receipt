@@ -1,0 +1,204 @@
+#!/usr/bin/env -S python3 -I
+"""usage: approval-receipt --ledger <file> --reviewer CR|SR --verdict <WORD> --sha <sha40> --message-id <id>
+                        --text-file <file|-> [--approval-file <file>]
+
+Records one reviewer verdict as one JSON line appended to <ledger>: reviewer, verdict, sha, message_id,
+text_sha256 (sha256 of the exact bytes of --text-file, - for stdin) and utc. The line is also printed.
+With --approval-file, it then writes the one line scripts/safe-merge reads: "<reviewer> APPROVE <sha40>" and a
+newline. That needs --verdict APPROVE; an existing approval file is never overwritten.
+--verdict APPROVE, with or without --approval-file, needs a verdict text whose first non-empty line (lines end
+at a newline only), stripped, is exactly "APPROVE <sha40>", and that nowhere says CHANGES NEEDED, REQUESTED or
+REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE, NOT or CANNOT APPROVE(D), or Status: or
+Verdict: followed by blocked, partial, inconclusive, failed or issues, and that approves no other hex id (a
+prefix of <sha40> is the same id). The phrases match in any case, singular or plural, joined by whitespace, _,
+-, Markdown marks or nothing, after Unicode NFKC, without format characters such as zero-width spaces, and with
+the common Cyrillic and Greek lookalike letters read as Latin. The text checks are a cross-check, not parsing: a
+text that starts with that line and then argues against it in other words still passes them.
+
+<sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
+printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
+appended and fsynced under an flock on the ledger, after the approval file is created; if the append fails, the
+approval file is removed, so a refused run writes neither (a run killed between the two steps can still leave an
+approval file without its receipt). The approval file's content is written to a temp file next to it before the
+ledger is opened, so an approval folder that is missing or not writable leaves no empty ledger behind.
+The receipt is a record, not proof: whoever runs this script chooses the text it hashes.
+
+Exits 0 ok, 64 bad arguments, 65 refused (an approval file without APPROVE, an APPROVE whose text does not start
+with APPROVE <sha40> or asks for changes, approval file exists),
+66 cannot read the text or write the ledger or the approval file.
+"""
+import argparse
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+import unicodedata
+
+SHA = re.compile(r"[0-9a-f]{40}")
+VERDICT = re.compile(r"[A-Z_]{2,32}")
+MESSAGE_ID = re.compile(r"[\x21-\x7e]{1,256}")
+JOIN = r"[\s*`_~-]*"
+CHANGES = re.compile(
+    rf"(?i)\b(?:changes?{JOIN}(?:needed|requested|required)|needs?{JOIN}changes?|request(?:ed|s|ing)?{JOIN}changes?|"
+    rf"reject(?:ed|s)?|(?:do{JOIN}not|don'?t){JOIN}merge|(?:can)?not{JOIN}approved?|"
+    r"(?:status|verdict)[\s*`_]*[:=\u2013\u2014-][\s*`_]*(?:blocked|partial|inconclusive|failed|issues))\b")
+OTHER_APPROVE = re.compile(r"(?i)\bapprove[\s*`_:-]+([0-9a-f]{7,})")
+LOOKALIKES = str.maketrans(
+    "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0405\u0406\u0408"
+    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0455\u0456\u0458\u0501"
+    "\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7\u03bf\u03bd",
+    "ABEKMHOPCTYXSIJ" "aeopcyxsijd" "ABEZHIKMNOPTYXov")
+
+
+def fail(code, msg):
+    print(f"approval-receipt: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        print(__doc__, file=sys.stderr, end="")
+        fail(64, message)
+
+
+def parse(argv):
+    p = Parser(add_help=False, allow_abbrev=False, usage=argparse.SUPPRESS)
+    for name in ("--ledger", "--reviewer", "--verdict", "--sha", "--message-id", "--text-file"):
+        p.add_argument(name, required=True)
+    p.add_argument("--approval-file")
+    a = p.parse_args(argv)
+    if a.reviewer not in ("CR", "SR"):
+        fail(64, f"--reviewer must be CR or SR, got {a.reviewer!r}")
+    if not VERDICT.fullmatch(a.verdict):
+        fail(64, f"--verdict must be 2-32 of A-Z and _, got {a.verdict!r}")
+    if not SHA.fullmatch(a.sha):
+        fail(64, f"--sha must be 40 lowercase hex characters, got {a.sha!r}")
+    if not MESSAGE_ID.fullmatch(a.message_id):
+        fail(64, f"--message-id must be 1-256 printable ASCII characters without spaces, got {a.message_id!r}")
+    if not a.ledger or a.approval_file == "":
+        fail(64, "--ledger and --approval-file must not be empty")
+    return a
+
+
+def read_text(path):
+    try:
+        if path == "-":
+            return sys.stdin.buffer.read()
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError as e:
+        fail(66, f"cannot read the verdict text {path}: {e}")
+
+
+def open_ledger(ledger):
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(ledger)), mode=0o700, exist_ok=True)
+        fd = os.open(ledger, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return fd
+    except OSError as e:
+        fail(66, f"cannot open and lock the ledger {ledger}: {e}")
+
+
+def append(fd, ledger, line):
+    data = (line + "\n").encode()
+    try:
+        if os.write(fd, data) != len(data):
+            raise OSError("short write")
+        os.fsync(fd)
+        return True
+    except OSError as e:
+        print(f"approval-receipt: cannot append to the ledger {ledger}: {e}", file=sys.stderr)
+        return False
+
+
+def stage(path, content):
+    try:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".approval.", suffix=".tmp")
+    except OSError as e:
+        fail(66, f"cannot write the approval file {path}: {e}")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError as e:
+        os.unlink(tmp)
+        fail(66, f"cannot write the approval file {path}: {e}")
+    return tmp
+
+
+def publish(tmp, path):
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        fail(65, f"approval file {path} already exists; it is never overwritten")
+    except OSError as e:
+        fail(66, f"cannot write the approval file {path}: {e}")
+
+
+def plain(text):
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(c for c in text if unicodedata.category(c) != "Cf").translate(LOOKALIKES)
+
+
+def check_text(sha, text):
+    first = next((line.strip() for line in text.split(b"\n") if line.strip()), b"")
+    if first != f"APPROVE {sha}".encode():
+        fail(65, f"the verdict text must start with the line APPROVE {sha}, got {first[:120]!r}")
+    words = plain(text.decode("utf-8", "replace"))
+    asked = CHANGES.search(words)
+    if asked:
+        fail(65, f"the verdict text asks for changes: {asked.group(0)!r}")
+    others = sorted({m.lower() for m in OTHER_APPROVE.findall(words) if not sha.startswith(m.lower())})
+    if others:
+        fail(65, f"the verdict text also approves another id: {', '.join(others)}")
+
+
+def main(argv):
+    a = parse(argv)
+    text = read_text(a.text_file)
+    if a.approval_file is not None and a.verdict != "APPROVE":
+        fail(65, f"an approval file needs --verdict APPROVE, got {a.verdict}")
+    if a.verdict == "APPROVE":
+        check_text(a.sha, text)
+    approval = None
+    if a.approval_file is not None:
+        if os.path.lexists(a.approval_file):
+            fail(65, f"approval file {a.approval_file} already exists; it is never overwritten")
+        approval = f"{a.reviewer} APPROVE {a.sha}\n".encode()
+    receipt = {
+        "reviewer": a.reviewer,
+        "verdict": a.verdict,
+        "sha": a.sha,
+        "message_id": a.message_id,
+        "text_sha256": hashlib.sha256(text).hexdigest(),
+        "utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    line = json.dumps(receipt, separators=(",", ":"))
+    staged = stage(a.approval_file, approval) if approval is not None else None
+    try:
+        fd = open_ledger(a.ledger)
+        try:
+            if staged is not None:
+                publish(staged, a.approval_file)
+            if not append(fd, a.ledger, line):
+                if staged is not None:
+                    os.unlink(a.approval_file)
+                sys.exit(66)
+        finally:
+            os.close(fd)
+    finally:
+        if staged is not None:
+            os.unlink(staged)
+    print(line)
+    if approval is not None:
+        print(f"approval-receipt: wrote {a.approval_file}: {approval.decode().strip()}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

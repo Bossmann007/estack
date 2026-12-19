@@ -1,0 +1,237 @@
+#!/usr/bin/env -S python3 -I
+"""usage: t3-claim [--queue <file>] claim <id> <repo> <glob>...
+       t3-claim [--queue <file>] release <id>
+       t3-claim [--queue <file>] list
+
+File claims for threads that edit one repo in parallel, kept in one JSON queue file.
+claim refuses, naming the holder, when one of its globs may share a path with a glob of an active claim on the
+same repo; it also refuses an id that already holds a claim. release drops the claim of <id>. list prints one
+line per claim: id, repo, UTC time, globs (tab separated).
+
+<repo> is a directory inside a git checkout. It is keyed by the real path of its git common dir, so every
+worktree of one repo shares one key (git reports it in the case the file system stores). <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
+/, no empty, . or .. segment, no whitespace, ** only as a whole segment; a trailing / is dropped, as
+scope-guard reads src/ and src alike); two globs overlap unless their literal prefixes (up to the first * ? or [),
+compared case-insensitively after Unicode NFD (decomposed before the cut, so a base letter before a wildcard meets
+its accented forms; accents right before the wildcard are left out of the prefix, since NFD may reorder them with
+what the wildcard matches), differ before the shorter one ends. That over-refuses (src/*.py and src/*.md
+conflict) but never misses a shared path.
+
+The queue file is --queue, else $T3_CLAIM_QUEUE, else $XDG_STATE_HOME/estack/t3-claims.json with
+XDG_STATE_HOME defaulting to ~/.local/state. Use one queue for every thread on the machine. Each change runs
+under an exclusive flock on <queue>.lock (waits up to 30 s) and replaces the queue by temp file, fsync and rename,
+so two claims at once cannot both win. A queue that is not valid JSON of the expected shape is never rewritten.
+Claims do not expire: release them when the thread's PR is merged or abandoned.
+
+Exits 0 ok, 64 bad arguments, 65 refused (overlap, id in use, no such claim), 66 unreadable or invalid queue,
+69 git failed, 75 lock timeout.
+"""
+import datetime
+import errno
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+
+ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+BAD_GLOB = re.compile(r"[\s\x00-\x1f\x7f\\]")
+WILD = re.compile(r"[*?\[]")
+LOCK_WAIT = 30
+
+
+def fail(code, msg):
+    print(f"t3-claim: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def usage():
+    print(__doc__, file=sys.stderr, end="")
+    sys.exit(64)
+
+
+def default_queue():
+    state = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(state, "estack", "t3-claims.json")
+
+
+def check_glob(glob):
+    while glob.startswith("./"):
+        glob = glob[2:]
+    segments = glob.rstrip("/").split("/")
+    if (not glob or BAD_GLOB.search(glob) or glob.startswith("/")
+            or any(s in ("", ".", "..") or ("**" in s and s != "**") for s in segments)):
+        fail(64, f"not a repo-relative glob: {glob!r}")
+    return glob.rstrip("/")
+
+
+def prefix(glob):
+    folded = unicodedata.normalize("NFD", unicodedata.normalize("NFD", glob).casefold())
+    wild = WILD.search(folded)
+    if not wild:
+        return folded
+    cut = wild.start()
+    while cut and unicodedata.combining(folded[cut - 1]):
+        cut -= 1
+    return folded[:cut]
+
+
+def overlaps(a, b):
+    pa, pb = prefix(a), prefix(b)
+    return pa.startswith(pb) or pb.startswith(pa)
+
+
+def repo_key(repo):
+    if not os.path.isdir(repo):
+        fail(64, f"repo must be a directory in a git checkout: {repo}")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+    try:
+        r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+    except OSError as e:
+        fail(69, f"cannot run git: {e}")
+    if r.returncode != 0:
+        fail(69, f"{repo} is not in a git checkout: {r.stderr.strip()}")
+    return os.path.realpath(r.stdout.rstrip("\n"))
+
+
+def lock(path):
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError as e:
+        fail(66, f"cannot open lock {path}: {e}")
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError as e:
+            if e.errno not in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                fail(66, f"cannot lock {path}: {e}")
+        if time.monotonic() > deadline:
+            fail(75, f"timed out after {LOCK_WAIT}s waiting for {path}")
+        time.sleep(0.05)
+
+
+def valid(data):
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("claims"), list):
+        return False
+    for c in data["claims"]:
+        if not (isinstance(c, dict) and isinstance(c.get("id"), str) and isinstance(c.get("repo"), str)
+                and isinstance(c.get("claimed_at"), str) and isinstance(c.get("globs"), list) and c["globs"]
+                and all(isinstance(g, str) for g in c["globs"])):
+            return False
+    return True
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return {"version": 1, "claims": []}
+    except (OSError, UnicodeDecodeError) as e:
+        fail(66, f"cannot read queue {path}: {e}")
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        fail(66, f"queue {path} is not valid JSON ({e}); fix or move it, it is never overwritten")
+    if not valid(data):
+        fail(66, f"queue {path} does not have the expected shape; fix or move it, it is never overwritten")
+    return data
+
+
+def save(path, data):
+    try:
+        write_queue(path, data)
+    except OSError as e:
+        fail(66, f"cannot write queue {path}: {e}")
+
+
+def write_queue(path, data):
+    folder = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".t3-claims.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    dfd = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+
+
+def main(argv):
+    queue = None
+    if argv[:1] == ["--queue"]:
+        if len(argv) < 2 or not argv[1]:
+            usage()
+        queue, argv = argv[1], argv[2:]
+    if not argv or argv[0] not in ("claim", "release", "list"):
+        usage()
+    cmd, rest = argv[0], argv[1:]
+    if (cmd == "claim" and len(rest) < 3) or (cmd == "release" and len(rest) != 1) or (cmd == "list" and rest):
+        usage()
+    if cmd != "list" and not ID.fullmatch(rest[0]):
+        fail(64, f"id must be 1-128 of A-Z a-z 0-9 . _ : -, got {rest[0]!r}")
+    repo = globs = None
+    if cmd == "claim":
+        repo = repo_key(rest[1])
+        globs = [check_glob(g) for g in rest[2:]]
+    queue = os.path.abspath(queue or os.environ.get("T3_CLAIM_QUEUE") or default_queue())
+    try:
+        os.makedirs(os.path.dirname(queue), mode=0o700, exist_ok=True)
+    except OSError as e:
+        fail(66, f"cannot create {os.path.dirname(queue)}: {e}")
+    fd = lock(queue + ".lock")
+    try:
+        data = load(queue)
+        if cmd == "list":
+            for c in data["claims"]:
+                print("\t".join([c["id"], c["repo"], c["claimed_at"], " ".join(c["globs"])]))
+            return
+        if cmd == "release":
+            kept = [c for c in data["claims"] if c["id"] != rest[0]]
+            if len(kept) == len(data["claims"]):
+                fail(65, f"no claim with id {rest[0]}")
+            data["claims"] = kept
+            save(queue, data)
+            print(f"t3-claim: released {rest[0]}")
+            return
+        conflicts = []
+        for c in data["claims"]:
+            if c["id"] == rest[0]:
+                fail(65, f"id {rest[0]} already holds a claim on {c['repo']}; release it first")
+            if c["repo"] != repo:
+                continue
+            for g in globs:
+                for h in c["globs"]:
+                    if overlaps(g, h):
+                        conflicts.append(f"{g} overlaps {h} held by {c['id']} since {c['claimed_at']}")
+        if conflicts:
+            for line in conflicts:
+                print(f"t3-claim: refused: {line}", file=sys.stderr)
+            sys.exit(65)
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        data["claims"].append({"id": rest[0], "repo": repo, "globs": globs, "claimed_at": now})
+        save(queue, data)
+        print(f"t3-claim: {rest[0]} claimed {' '.join(globs)} in {repo}")
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -12,11 +12,11 @@ line per claim: id, repo, UTC time, globs (tab separated).
 worktree of one repo shares one key (git reports it in the case the file system stores). <id> is 1-128 of A-Z a-z 0-9 . _ : -. A glob is repo-relative (no leading
 /, no empty, . or .. segment, no whitespace, ** only as a whole segment; a trailing / is dropped, as
 scope-guard reads src/ and src alike); two globs overlap unless their literal prefixes (up to the first * ? or [),
-compared case-insensitively. The glob is decomposed (NFD) and cut at the wildcard first, so a base letter before a
-wildcard meets its accented forms, and the accents right before the wildcard are left out of the prefix, since NFD
-may reorder them with what the wildcard matches; only then is the prefix case-folded (folding first would turn a
-combining mark such as U+0345 into a letter and open a gap). Prefixes that differ before the shorter one ends
-do not overlap. That over-refuses (src/*.py and src/*.md conflict) but never misses a shared path.
+compared case-insensitively, differ before the shorter one ends. A glob is decomposed (NFD) and cut at the wildcard
+first, so a base letter before a wildcard meets its accented forms, and the accents right before the wildcard are
+left out of the prefix, since NFD may reorder them with what the wildcard matches; only then is the prefix
+case-folded (folding first would turn a combining mark such as U+0345 into a letter and open a gap). That
+over-refuses (src/*.py and src/*.md conflict) but never misses a shared path.
 
 The queue file is --queue, else $T3_CLAIM_QUEUE, else $XDG_STATE_HOME/estack/t3-claims.json with
 XDG_STATE_HOME defaulting to ~/.local/state. Use one queue for every thread on the machine. Each change runs

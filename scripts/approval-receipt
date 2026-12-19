@@ -20,7 +20,8 @@ word boundaries that treat _ as a separator, after Unicode NFKC, without format 
 default ignorable code points (zero-width spaces, U+034F, variation selectors, Hangul fillers) and with the common
 Cyrillic and Greek lookalike letters read as Latin. Free prose is out of scope: a text that starts with the
 exact line and then argues against it in other words ("please fix the lock first", "I would not merge this")
-still passes, and the list over-refuses ("Result: issue-free" or "Status: fail-safe holds" are refused).
+still passes, and the list over-refuses: "Result: issue-free", "Status: fail-safe holds" and a table header
+"| Verdict | Issues |" are refused.
 
 <sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
 printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
@@ -56,7 +57,7 @@ END = r"(?![^\W_])"
 VALUE_PAD = rf"{MARKS}|:=\"'\u2018-\u201d()\[\]<>{DASHES}"
 FIELD = r"(?:status|verdict|result|unblock)"
 BAD_VALUE = r"(?:blocked|partial|inconclusive|fail(?:ed|ure)?|issues?)"
-APOSTROPHE = "['\u2018\u2019\u02bc\u00b4`]?"
+APOSTROPHE = "['\u2018\u2019\u02bc`]?"
 CHANGES = re.compile(
     rf"(?i){START}(?:changes?{JOIN}(?:needed|requested|required)|needs?{JOIN}changes?|request(?:ed|s|ing)?{JOIN}changes?|"
     rf"reject(?:ed|s)?|(?:do{JOIN}not|don{APOSTROPHE}t){JOIN}merge|(?:can)?not{JOIN}approved?|"
@@ -64,7 +65,7 @@ CHANGES = re.compile(
 LINE_END = r"\n\r\x0b\x0c\x85\u2028\u2029"
 LINE_START = rf"(?:^|(?<=[{LINE_END}]))"
 BLOCKED_LINE = re.compile(rf"(?i){LINE_START}(?:[^\S{LINE_END}]|[*`_~>#|+{DASHES}])*blocked{END}")
-OTHER_APPROVE = re.compile(rf"(?i){START}approv(?:e[sd]?|ing)(?:[^\w\r\n]|_)+([0-9a-f]{{7,}})")
+OTHER_APPROVE = re.compile(rf"(?i){START}approv(?:e[sd]?|ing)(?:[^\w\r\n]|_)+([0-9a-f]{{7,}}){END}")
 DEFAULT_IGNORABLE = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\ufe00-\ufe0f\ufff0-\ufff8"
     "\U000e0000-\U000e0fff]")

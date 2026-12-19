@@ -282,7 +282,7 @@ class Receipt(unittest.TestCase):
                 self.refused_text(f"APPROVE {SHA}\n{later}\n", "asks for changes")
 
     def test_a_typographic_apostrophe_does_not_hide_dont_merge(self):
-        for later in ["Don\u2019t merge", "don\u2018t merge", "DON\u02bcT MERGE", "Don\uff07t merge"]:
+        for later in ["Don\u2019t merge", "don\u2018t merge", "DON\u02bcT MERGE", "Don\uff07t merge", "Don`t merge", "Don't merge", "DONT MERGE", "dont  merge"]:
             with self.subTest(later):
                 self.refused_text(f"APPROVE {SHA}\n{later}\n", "asks for changes")
 
@@ -362,7 +362,9 @@ class Receipt(unittest.TestCase):
     def test_plain_text_and_negated_findings_still_pass(self):
         for text in [TEXT, f"APPROVE {SHA}\nResult: ok, no blocking finding.\n", f"APPROVE {SHA}\nFindings (none blocking)\n",
                      f"APPROVE {SHA}\nFindings: none blocking\n", f"APPROVE {SHA}\nStatus: ok\nUnblock: none\n",
-                     f"APPROVE {SHA}\nResult: pass\nVerdict: good\n", f"APPROVE {SHA}\nApproved by CR at {SHA[:12]}.\n"]:
+                     f"APPROVE {SHA}\nResult: pass\nVerdict: good\n", f"APPROVE {SHA}\nApproved by CR at {SHA[:12]}.\n",
+                     f"APPROVE {SHA}\nApproved. Feedback addressed.\n", f"APPROVE {SHA}\nApprove: decade of work.\n",
+                     f"APPROVE {SHA}\nApproved deadbeefs and faced.\n"]:
             with self.subTest(text):
                 self.accepted(text)
 

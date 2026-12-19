@@ -2,12 +2,61 @@
 # One command, exit 0 = this repo is healthy. Used by /goal.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+MIN_TESTS=500
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+
+run_counted() {
+  local floor=$1
+  shift
+  "$@" 2>&1 | tee "$log"
+  local ran
+  ran=$(sed -nE 's/^Ran ([0-9]+) tests? in .*/\1/p' "$log" | tail -n 1)
+  if [ -z "$ran" ] || [ "$ran" -lt "$floor" ] || ! tail -n 1 "$log" | grep -Eq '^OK( \(.*\))?$'; then
+    echo "verify: '$*' did not report 'Ran N tests' with N >= $floor and OK" >&2
+    exit 1
+  fi
+}
+
+gate_test() {
+  python3 -I - "$1" $gate_tests <<'PY'
+import importlib.abc, importlib.util, os, runpy, sys
+
+allowed = {os.path.basename(p)[:-3]: os.path.abspath(p) for p in sys.argv[2:]}
+
+
+class GateTests(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name in allowed:
+            return importlib.util.spec_from_file_location(name, allowed[name])
+
+
+sys.meta_path.append(GateTests())
+sys.argv[:] = sys.argv[1:2]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+}
+
+gate_tests=$(python3 -I - <<'PY'
+import ast, pathlib
+
+tree = ast.parse(pathlib.Path("scripts/scope-guard").read_text())
+gates = next(ast.literal_eval(n.value) for n in tree.body
+             if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "GATES")
+print("\n".join(g for g in gates if g.startswith("tests/test_") and g.endswith(".py")))
+PY
+)
+[ -n "$gate_tests" ] || { echo "verify: scripts/scope-guard lists no gate test" >&2; exit 1; }
+
 # Skill quality: reports all skills, fails only for skills changed vs origin/master (docs/WORKFLOWS.md).
 python3 -I scripts/skill-lint.py
 # Agent-facing text: home paths, stale paths, unknown /commands, doc indexes (rules that used to be prose).
 python3 -I scripts/text-lint.py
 python3 -I scripts/no-new-comments.py
 scripts/secret-scan.sh --all
-python3 -I -m unittest discover -s tests
+for t in $gate_tests; do
+  run_counted 1 gate_test "$t"
+done
+run_counted "$MIN_TESTS" python3 -I -m unittest discover -s tests
 # Config lint (errors fail, warnings print). Skipped when agnix is not installed.
 if command -v agnix >/dev/null; then agnix . | tail -3; else echo "agnix not installed; skipped config lint"; fi

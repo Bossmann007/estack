@@ -15,6 +15,10 @@ swapped or missing object in <repo> (loose or packed), a graft, a replace ref or
 what is compared: the fetch fails or the true history arrives. A history with an object git fsck calls an error
 (a tree with duplicate entries, say) is refused too, and so is a shallow <repo>. The whole history of both
 commits is copied on every run.
+scope-guard's own git calls run without commit-graph, grafts and replace refs, but for the file transport git drops
+GIT_CONFIG_PARAMETERS, GIT_GRAFT_FILE and GIT_NO_REPLACE_OBJECTS (git rev-parse --local-env-vars) before it runs
+upload-pack in <repo>, so that side reads the thread's commit-graph. Every object is still checked on arrival, so the
+result stays fail-closed: the fetch fails (exit 64) or the true history arrives.
 What stays open: a process of the same OS user can race the temp dir, swap the git on PATH or edit a contract
 kept where it can write. git runs without global or system config, without lazy fetches from a promisor remote,
 with the diff options pinned, and a repo with core.worktree set is refused. Run scope-guard from a trusted
@@ -23,7 +27,9 @@ checkout, not the branch under test.
 The contract file is read once from the given path, never from the tree at <head>, and must not be a symlink.
 It holds an OWNS: line and a MUST NOT TOUCH: line, each followed on the same line by globs separated by commas,
 and by more lines of globs (one or more per line, "- " bullets and backticks allowed, blank lines skipped) until
-another header: a line that is not a bullet and starts with upper-case words and a colon, such as DONE WHEN:.
+another header: a line that is not a bullet and starts with upper-case words and a colon followed by whitespace or the
+end of the line, such as DONE WHEN:. A colon with no space after it (API:v1/x.py) is not a header: the line stays in the
+section and is read as a glob.
 Both sections must list at least one glob; prose before the first header is skipped, a bullet there is refused.
 A glob is a path relative to the repo root: * ? and [...] never match /, ** matches any number of whole
 directories and is allowed only as a whole segment, [!...] negates a class. In OWNS, a glob whose last
@@ -70,7 +76,7 @@ GATES = ["scripts/verify", "scripts/scope-guard", "scripts/t3-claim", "scripts/a
          "tests/test_no_new_comments.py", "tests/test_docs.py", "scripts/check-public.sh", "scripts/goal-run.sh",
          "tests/test_check_public.py", "tests/budgets.json"]
 SECTIONS = {"OWNS": "owns", "MUST NOT TOUCH": "deny"}
-HEADER = re.compile(r"^(?:\*\*)?([A-Z][A-Z ]*[A-Z]|[A-Z])(?:\*\*)?:(?:\*\*)?(.*)$")
+HEADER = re.compile(r"^(?:\*\*)?([A-Z][A-Z ]*[A-Z]|[A-Z])(?:\*\*)?:(?:\*\*)?(?=\s|$)(.*)$")
 BAD_GLOB = re.compile(r"[\s\x00-\x1f\x7f\\]")
 SHA = re.compile(r"[0-9a-f]{40}")
 WILD = re.compile(r"[*?\[]")

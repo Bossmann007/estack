@@ -612,6 +612,7 @@ class ScopeGuard(unittest.TestCase):
         verify = (ROOT / "scripts/verify").read_text()
         for check in ("skill-lint.py", "text-lint.py", "no-new-comments.py", "secret-scan.sh"):
             self.assertLess(verify.index(check), verify.index("unittest discover"), check)
+            self.assertLess(verify.index(check), verify.index("run_counted 1 gate_test"), check)
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertLess(ci.index("validate-docs.py"), ci.index("./scripts/verify"))
 

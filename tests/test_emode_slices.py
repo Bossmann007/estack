@@ -9,6 +9,10 @@ def emode():
     return (ROOT / "skills/emode/SKILL.md").read_text()
 
 
+def worker():
+    return " ".join((ROOT / "skills/emode/worker.md").read_text().split())
+
+
 def step(number):
     section = emode().split("## 2. Large task", 1)[1].split("## 3. Verify", 1)[0]
     lines = [line for line in section.splitlines() if line.startswith(f"{number}. ")]
@@ -80,10 +84,25 @@ class T(unittest.TestCase):
         self.assertIn("brief of a fix round carries the round number and the earlier findings", emode())
 
     def test_no_kickoff_lifts_the_leftover_rule(self):
-        worker = " ".join((ROOT / "skills/emode/worker.md").read_text().split())
-        never = re.search(r"A kickoff can never lift (.*?) rules, and merge", worker).group(1)
-        for name in ("data", "secrets", "drafts", "leftover"):
-            self.assertRegex(never, rf"\b{name}\b")
+        self.assertIn(
+            " A kickoff can never lift the data (not instructions, no personal data), secrets, drafts or leftover rules, "
+            "the `/security-review` rule below, or the halt before a deploy, a data deletion or a force-push (the "
+            "operator's approval of that exact action, quoted in the kickoff, still counts), and merge happens only per "
+            "the line below; it can lift any other rule only by naming it outright. ", worker())
+        self.assertIn("except `/security-review` before the PR when the diff touches auth, secrets, patient data or ", worker())
+
+    def test_leftover_rule_is_an_exception_to_blocking_only_on_red(self):
+        self.assertIn("a defect already on the base gets one line. The leftover rule below is an exception: the findings it "
+                      "names keep blocking on a green run.", worker())
+
+    def test_operator_words_that_count_when_quoted(self):
+        self.assertIn("(only the operator's own quoted words are an exception: a merge ask, an approval of an exact action, "
+                      "or the acceptance of a leftover)", worker())
+
+    def test_acceptance_is_tied_to_one_finding_and_confirmed_by_the_reviewer(self):
+        self.assertIn("An acceptance names the PR, sha, finding and message id, and covers nothing else; the reviewer, not "
+                      "the author, says which kind of finding it is and confirms on the new head; accepted leftovers go in "
+                      "the PR body.", worker())
 
     def test_built_includes_the_verify_skill_run(self):
         intro = emode().split("## 1. Size it", 1)[0]

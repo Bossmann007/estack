@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Deferred callers of SPEC 0.4.4: `senior-check` and `principles` read each other by path, with a failure row and step checks in `senior-check` so it passes `skill-lint` at the same line count; the one setup step that acts on a "yes" reads `../setup-project/SKILL.md`; slash offers to the user stay. `scripts/check-public.sh` also scans file names and prints `path_count:` (found 6; `count:` and its exit code are unchanged), budgeted as the new `personal_term_paths` in `tests/budgets.json`; no existing budget raised.
 - `emode` `worker.md`: no kickoff can lift the `/security-review` rule or the halt before a deploy, a data deletion or a force-push, unless it quotes the operator's approval of that exact action; an accepted leftover is tied to one PR, sha, finding and message id, confirmed by the reviewer and listed in the PR body.
 - `setup-project`: the `scripts/verify` shape strips color codes before it counts passed tests, each suite is proved red with all its tests marked as skipped, and the skill asks before it runs the code of a repo that is not the user's own.
+- `senior-check` strips control characters from everything it prints, so a file name or a `package.json` version cannot forge a PASS line, and a symlinked or blank `verify-<app>/SKILL.md` no longer passes `user-path`.
 
 ### Removed
 

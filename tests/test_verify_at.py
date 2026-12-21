@@ -527,12 +527,15 @@ class StubRepo(unittest.TestCase):
         self.assertEqual(lines[-3:], [f"== verify-at: fetch {sha} failed (rc=128)", "", "rc=128"])
         self.assertNotIn("ran", lines)
 
-    def test_timed_out_fetch_is_not_retried(self):
-        sha = commit(self.repo, "echo ran\n")
-        fetches = self.flaky_fetch(99, rc=124)
-        r, log = self.verify_at(sha)
-        self.assert_log(r, log, sha, 124)
-        self.assertEqual(fetches(), 1)
+    def test_timed_out_or_killed_fetch_is_not_retried(self):
+        for rc in (124, 137):
+            with self.subTest(rc):
+                sha = commit(self.repo, f"echo ran {rc}\n")
+                (Path(self.tmp.name) / "fetches").unlink(missing_ok=True)
+                fetches = self.flaky_fetch(99, rc=rc)
+                r, log = self.verify_at(sha)
+                self.assert_log(r, log, sha, rc)
+                self.assertEqual(fetches(), 1)
 
     def test_failing_verify_runs_once(self):
         runs = Path(self.tmp.name) / "runs"

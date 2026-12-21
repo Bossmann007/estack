@@ -83,7 +83,7 @@ Follow `skills/setup-matt-pocock-skills/SKILL.md` under the kit root, which `syn
 One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emode` all depend on it.
 
 1. Take the repo's real lint, typecheck, test and build commands from its manifests and CI (`package.json`, `pyproject.toml`, workflows). Run each one and verify it works before it goes in. None invented.
-2. No `scripts/verify` yet: write it in the shape below, then `chmod +x scripts/verify`. It exists: keep it, make it executable, and check it against item 3; propose a missing part as a diff instead of rewriting the file.
+2. No `scripts/verify` yet: write it in the shape below, then `chmod +x scripts/verify`. It exists: keep it, make it executable, and check it against item 3; propose a missing part as a diff instead of rewriting the file. If the user declines it, keep the file as it is and report "exists, no guard".
 
    ```bash
    #!/usr/bin/env bash
@@ -129,7 +129,7 @@ Always end with a compact checklist:
 - Global: OK | repaired (list) | action needed (list)
 - Created/updated: (file list)
 - Matt Pocock: issue tracker = …
-- scripts/verify: exit code, N tests | red: no tests yet
+- scripts/verify: exit code, N tests | red: no tests yet | exists, no guard (diff declined)
 - User-path skill: `path` | offered | declined | N/A (no app)
 - Quality gates: installed (measure) | declined | N/A
 - ai-memory: OK | repaired | installed | declined | skipped

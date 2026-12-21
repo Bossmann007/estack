@@ -71,6 +71,12 @@ class T(unittest.TestCase):
         self.assertIn("each test suite gets its own `out=`, `printf` and `grep` lines", text)
         self.assertRegex(text, r"Prove both ways: .*lint error.*exits non-zero")
 
+    def test_declined_guard_keeps_the_file_and_is_reported(self):
+        text = SKILL.read_text()
+        self.assertIn('If the user declines it, keep the file as it is and report "exists, no guard"', text)
+        report = next(line for line in text.splitlines() if line.startswith("- scripts/verify: "))
+        self.assertIn("| exists, no guard", report)
+
     @unittest.skipIf(NODE_MAJOR < 21, "needs node 21+ for test file patterns")
     def test_real_node_output(self):
         self.assertIn(f"`{NODE_GLOB}`", SKILL.read_text())

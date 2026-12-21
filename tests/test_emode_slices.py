@@ -65,6 +65,10 @@ class T(unittest.TestCase):
             self.assertRegex(text, r"third review round on one PR .{0,20}a finding of the same family as earlier rounds")
             self.assertRegex(text, r"stop fixing, .*premise.*one alternative design.*accept and record the leftovers")
 
+    def test_failures_section_sends_a_third_round_of_one_family_to_section_6(self):
+        failures = emode().split("## Failures", 1)[1]
+        self.assertIn("after two failed corrections, or a third review round in the same family, §6.", failures)
+
     def test_only_the_user_accepts_leftovers_and_risky_findings_keep_blocking(self):
         rule = ("Only the user accepts a leftover, never the requesting bot; a security, data-loss or patient-data finding "
                 "keeps blocking until it is fixed, redesigned, or accepted by the user after being told plainly that it "

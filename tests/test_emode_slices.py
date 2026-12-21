@@ -73,7 +73,7 @@ class T(unittest.TestCase):
     def test_failures_section_sends_a_third_round_of_one_family_to_section_6(self):
         failures = emode().split("## Failures", 1)[1]
         self.assertIn("after two failed corrections, or a third review round in the same family, §6; whoever asks the user "
-                      "to accept a leftover collects what `worker.md` ties it to: PR, sha, finding and message id.", failures)
+                      "to accept a leftover collects what `worker.md` ties it to: PR, sha, finding and message id (when the channel has one).", failures)
 
     def test_only_the_user_accepts_leftovers_and_risky_findings_keep_blocking(self):
         rule = ("Only the user accepts a leftover, never the requesting bot, and a relayed acceptance counts only with the "

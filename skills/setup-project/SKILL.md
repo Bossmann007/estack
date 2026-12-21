@@ -54,7 +54,7 @@ Run `~/Projects/estack/scripts/install.sh <repo>`; without that checkout, copy t
 
 1. `AGENTS.md`: if this run created it, check that `grep -c '^## Learned' AGENTS.md` prints 2. Do not invent learned bullets
 2. `PROJECT.md`: verify with `test -s PROJECT.md`
-3. `.claude/state/checkpoint.json`: check it parses with `python3 -m json.tool`, and is ignored with `git check-ignore`
+3. `.claude/state/checkpoint.json`: check it parses with `python3 -m json.tool`, and that `.gitignore` covers it with `git check-ignore`
 
 Check: `git status --short` shows no new (`??`) file beyond the ones above; it may still list changes you did not make.
 
@@ -92,21 +92,21 @@ One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emo
    LINT_TYPECHECK_BUILD
    out=$(TEST_COMMAND 2>&1) || { printf '%s\n' "$out"; exit 1; }
    printf '%s\n' "$out"
-   grep -qE 'TEST_COUNT' <<<"$out" || { echo "verify: no test ran" >&2; exit 1; }
+   grep -qE 'TEST_COUNT' <<<"$out" || { echo "verify: no test passed" >&2; exit 1; }
    ```
 
-   `TEST_COUNT` matches the runner's own summary line with a number above zero, copied from its real output: `tests [1-9]` for `node --test` (which exits 0 when it finds no test), `^Ran [1-9]` for `unittest`.
+   `TEST_COUNT` matches a line the runner prints only when a test passed, copied from its real output, never a total that counts skipped tests: `pass [1-9]` for `node --test` (which exits 0 with no test), `\.\.\. ok$` for `unittest -v`.
 3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with the test command pointed at an empty folder it exits non-zero. Restore it and confirm exit 0 again.
 4. The repo has no test: `scripts/verify` stays red. Say so and offer the first test through `../tdd/SKILL.md`; never drop the `grep` guard to make it pass; confirm it still exits non-zero.
-5. The repo has an app: run `../senior-check/scripts/senior-check.sh <repo>` and check its `user-path` line. On WARN, offer to create the project-local skill that drives the app the way a user does, by reading `<pstack>/skills/create-verification-skill/SKILL.md` (write it to `.claude/skills/verify-<app>/`, not `.cursor/`).
+5. The repo has an app: run `../senior-check/scripts/senior-check.sh <repo>` and check its `user-path` line. On WARN, or when you see an app that it reports as "no app signal" (a Python or Go server, a monorepo, mobile), offer to create the project-local skill that drives the app the way a user does, by reading `<pstack>/skills/create-verification-skill/SKILL.md` (write it to `.claude/skills/verify-<app>/`, not `.cursor/`).
 
 ### 6. Quality gates offer (depth 2, JS/TS only)
 
-Offer the **measure-only** gates when `ls .eslintrc* eslint.config.*` shows no max-lines rule. If yes, follow the kit's `docs/prompts/05-quality-gates-install.md` (copy, adapt paths, measure, **do not autofix**) and confirm the measure command runs. Other stacks: N/A.
+Offer the **measure-only** gates when `grep -l max-lines .eslintrc* eslint.config.*` finds no rule. If yes, follow the kit's `docs/prompts/05-quality-gates-install.md` (copy, adapt paths, measure, **do not autofix**) and confirm the measure command runs. Other stacks: N/A.
 
 ### 7. ai-memory companion
 
-1. Installed but broken (any depth), or never installed and the user accepts it (depth 2): read `../setup-ai-memory/SKILL.md` and verify with its step 4. Depth 1 and never installed: one line saying it was skipped.
+1. Installed but broken (any depth), or never installed and the user accepts it (depth 2): read `../setup-ai-memory/SKILL.md` and verify with `doctor` (its `mcp ai-memory`, `hook files` and `ai-memory healthz` lines). Depth 1 and never installed: one line saying it was skipped.
 2. Healthy: seed the repo with `~/Projects/estack/scripts/seed-project.sh <repo>` and check that it prints `done`. `AI_MEMORY_BOOTSTRAP=1` sends repo text to the configured LLM: only with the user's consent.
 
 ### 8. Optional smoke (depth 2 or when user asks)
@@ -137,7 +137,7 @@ Check: each line comes from a step result, none guessed.
 ## Failures
 
 - `doctor` still prints FAIL after the repair → report that line and its detail as action needed, and go on with the per-repo steps.
-- `scripts/verify` exits 0 with zero tests → `TEST_COUNT` is too loose; copy the runner's summary line again and repeat step 5 item 3.
+- `scripts/verify` exits 0 with zero or only skipped tests → `TEST_COUNT` is too loose; copy the runner's passed-test line again and repeat step 5 item 3.
 - A real check fails on the untouched repo → keep it in `scripts/verify`, report the output, and do not fix app code here.
 
 ## Guardrails

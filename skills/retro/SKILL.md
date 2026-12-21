@@ -26,7 +26,7 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 
 ## Failures
 
-- pstack or `technical-writing` cannot be read → say so in one line and write by the Files rules below: short, one instruction per sentence.
+- pstack or `technical-writing` cannot be read → say so in one line and write short, one instruction per sentence.
 - The session log is missing or belongs to another session → ask which session, or say the retro covers only the current context.
 
 ## Reference

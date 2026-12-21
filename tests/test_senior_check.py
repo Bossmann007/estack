@@ -139,6 +139,8 @@ class T(unittest.TestCase):
             "docs site": {"docs/index.html": "x"},
             "library": {"package.json": '{"main": "a.js", "scripts": {"test": "x", "build": "x"}}'},
             "python library": {"pyproject.toml": '[project]\nname = "x"\n'},
+            "library with a watcher": {"package.json": '{"exports": "./a.js", "scripts": {"dev": "tsup --watch"}}'},
+            "generated pages": {"coverage/index.html": "x", "build/index.html": "x", "__tests__/index.html": "x"},
             "broken manifest": {"package.json": "{"},
         }.items():
             with self.subTest(name):

@@ -21,7 +21,7 @@ Repair (step 1) only when something above is missing or broken. Do not copy glob
 |-------|------|------|
 | Durable memory | `AGENTS.md` | `## Learned User Preferences`, `## Learned Workspace Facts` |
 | Project brain | `PROJECT.md` | Stack, commands, architecture, decisions table |
-| Health check | `scripts/verify` | The repo's real checks in one command; fails when no test ran |
+| Health check | `scripts/verify` | The repo's real checks in one command; fails when no test passed |
 | User-path proof | `.claude/skills/verify-<app>/` | Drives the app as a user does; only for a repo with an app, only if accepted |
 | Ephemeral state | `.claude/state/` | checkpoint.json, session.json, failures.jsonl |
 | Ignore noise | `.gitignore` | Ignore state files (kit snippet) |

@@ -125,6 +125,12 @@ class T(unittest.TestCase):
                 self.assertIn(f"({signal})", line)
                 self.assertIn("judgment call: skip it for a library or if an end-to-end test already starts the real app", line)
 
+    def test_private_package_with_library_fields_is_an_app(self):
+        manifest = '{%s"module": "index.ts", "types": "a.d.ts", "scripts": {"start": "bun ."}}'
+        self.assertTrue(self.user_path({"package.json": manifest % '"private": true, '}).startswith("WARN"))
+        for public in ("", '"private": false, '):
+            self.assertTrue(self.user_path({"package.json": manifest % public}).startswith("PASS"), public)
+
     def test_app_with_a_committed_verify_skill_passes_with_its_path(self):
         skill = ".claude/skills/verify-shop/SKILL.md"
         line = self.user_path({"index.html": "x", skill: "x"})

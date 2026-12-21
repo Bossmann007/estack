@@ -63,7 +63,7 @@ app=$(python3 -I -c '
 import json
 d = json.load(open("package.json"))
 s = d.get("scripts") or {}
-library = any(k in d for k in ("exports", "module", "types"))
+library = d.get("private") is not True and any(k in d for k in ("exports", "module", "types"))
 print("package.json bin" if d.get("bin") else "" if library else next((f"package.json script {k}" for k in ("dev", "start", "serve") if s.get(k)), ""))' 2>/dev/null)
 [[ -z "$app" ]] && grep -qE '^\[project\.(gui-)?scripts\]|^\[tool\.poetry\.scripts\]' pyproject.toml 2>/dev/null && app="pyproject.toml scripts"
 [[ -n "$app" ]] || app=$(git -c core.quotePath=false ls-files | grep -E '(^|/)index\.html$' | grep -vE '(^|/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)/' | head -1)

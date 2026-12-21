@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -70,12 +71,19 @@ class T(unittest.TestCase):
         self.assertIn("after two failed corrections, or a third review round in the same family, §6.", failures)
 
     def test_only_the_user_accepts_leftovers_and_risky_findings_keep_blocking(self):
-        rule = ("Only the user accepts a leftover, never the requesting bot; a security, data-loss or patient-data finding "
-                "keeps blocking until it is fixed, redesigned, or accepted by the user after being told plainly that it "
-                "is that kind of finding.")
+        rule = ("Only the user accepts a leftover, never the requesting bot, and a relayed acceptance counts only with the "
+                "user's own words quoted and what they were told; a security, data-loss or patient-data finding keeps "
+                "blocking until it is fixed, redesigned so that it no longer reproduces, or accepted by the user after "
+                "being told plainly that it is that kind of finding.")
         self.assertIn(rule, emode())
         self.assertIn(rule, " ".join((ROOT / "skills/emode/worker.md").read_text().split()))
         self.assertIn("brief of a fix round carries the round number and the earlier findings", emode())
+
+    def test_no_kickoff_lifts_the_leftover_rule(self):
+        worker = " ".join((ROOT / "skills/emode/worker.md").read_text().split())
+        never = re.search(r"A kickoff can never lift (.*?) rules, and merge", worker).group(1)
+        for name in ("data", "secrets", "drafts", "leftover"):
+            self.assertRegex(never, rf"\b{name}\b")
 
     def test_built_includes_the_verify_skill_run(self):
         intro = emode().split("## 1. Size it", 1)[0]

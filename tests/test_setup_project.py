@@ -1,4 +1,4 @@
-import re, shutil, subprocess, tempfile, unittest
+import os, re, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1] / "skills/setup-project/SKILL.md"
@@ -22,7 +22,7 @@ def suite_test(body, decorator=""):
 
 
 class T(unittest.TestCase):
-    def verify(self, *suites, checks=("true", "true", "true"), files=None):
+    def verify(self, *suites, checks=("true", "true", "true"), files=None, env=None):
         text = template()
         for name, command in zip(CHECKS, checks):
             self.assertIn(f"\n{name}\n", text)
@@ -36,13 +36,29 @@ class T(unittest.TestCase):
                 (Path(d) / name).parent.mkdir(parents=True, exist_ok=True)
                 (Path(d) / name).write_text(content)
             script.chmod(0o755)
-            r = subprocess.run([str(script)], cwd="/", capture_output=True, text=True)
+            r = subprocess.run([str(script)], cwd="/", capture_output=True, text=True, env={**os.environ, **(env or {})})
             return r.returncode, r.stdout + r.stderr
 
     def test_green_suite_passes_and_shows_the_count(self):
         code, out = self.verify((UNITTEST, pattern("unittest -v")), files={"tests/test_a.py": suite_test("pass")})
         self.assertEqual(code, 0, out)
         self.assertIn("Ran 1 test", out)
+
+    def test_one_passing_and_one_failing_test_is_red(self):
+        body = suite_test("pass") + "    def test_b(self): self.fail('boom')\n"
+        code, out = self.verify((UNITTEST, pattern("unittest -v")), files={"tests/test_a.py": body})
+        self.assertRegex(out, r"(?m)\.\.\. ok$")
+        self.assertNotEqual(code, 0, out)
+
+    def test_forced_color_does_not_turn_a_good_suite_red(self):
+        suites = [((UNITTEST, pattern("unittest -v")), {"tests/test_a.py": suite_test("pass")})]
+        if NODE_MAJOR >= 21:
+            suites.append(((NODE_GLOB, pattern("node --test")),
+                           {"test/a.test.js": "require('node:test').test('a', () => {})\n"}))
+        for suite, files in suites:
+            with self.subTest(suite[0]):
+                code, out = self.verify(suite, files=files, env={"FORCE_COLOR": "1"})
+                self.assertEqual(code, 0, out)
 
     def test_any_red_check_fails_even_when_later_ones_pass(self):
         green = ("echo '# pass 3'", pattern("node --test"))
@@ -69,7 +85,7 @@ class T(unittest.TestCase):
         text = SKILL.read_text()
         self.assertIn("One command per line, never joined with `&&` or `;`", text)
         self.assertIn("each test suite gets its own `out=`, `printf` and `grep` lines", text)
-        self.assertRegex(text, r"Prove both ways: .*lint error.*exits non-zero")
+        self.assertRegex(text, r"Prove both ways: .*lint error.*every test skipped.*exits non-zero")
 
     def test_declined_guard_keeps_the_file_and_is_reported(self):
         text = SKILL.read_text()

@@ -72,7 +72,6 @@ class T(unittest.TestCase):
                 self.assertEqual(code, 0, out)
 
     def test_real_runner_with_forced_color_is_green(self):
-        color = {"FORCE_COLOR": "1", "PYTHON_COLORS": "1"}
         for command, runner, files in (
             (UNITTEST, "unittest -v", {"tests/test_a.py": suite_test("pass")}),
             (NODE_GLOB, "node --test", {"test/a.test.js": "require('node:test').test('a', () => {})\n"}),
@@ -80,8 +79,8 @@ class T(unittest.TestCase):
             with self.subTest(runner):
                 if runner == "node --test" and NODE_MAJOR < 21:
                     self.skipTest("needs node 21+ for test file patterns")
-                probe = f"{command} > raw 2>&1; rc=$?; cat raw; grep -q $'\\033' raw && echo COLORED; exit $rc"
-                code, out = self.verify((probe, pattern(runner)), files=files, env=color)
+                probe = f"FORCE_COLOR=1 PYTHON_COLORS=1 {command} > raw 2>&1; rc=$?; cat raw; grep -q $'\\033' raw && echo COLORED; exit $rc"
+                code, out = self.verify((probe, pattern(runner)), files=files)
                 if "COLORED" not in out:
                     self.skipTest(f"this {runner} prints no color even when forced")
                 self.assertEqual(code, 0, out)

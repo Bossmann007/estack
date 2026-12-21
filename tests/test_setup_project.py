@@ -36,7 +36,8 @@ class T(unittest.TestCase):
                 (Path(d) / name).parent.mkdir(parents=True, exist_ok=True)
                 (Path(d) / name).write_text(content)
             script.chmod(0o755)
-            r = subprocess.run([str(script)], cwd="/", capture_output=True, text=True, env={**os.environ, **(env or {})})
+            r = subprocess.run([str(script)], cwd="/", capture_output=True, text=True, errors="replace",
+                               env={**os.environ, **(env or {})})
             return r.returncode, r.stdout + r.stderr
 
     def test_green_suite_passes_and_shows_the_count(self):
@@ -51,14 +52,33 @@ class T(unittest.TestCase):
         self.assertNotEqual(code, 0, out)
 
     def test_forced_color_does_not_turn_a_good_suite_red(self):
-        suites = [((UNITTEST, pattern("unittest -v")), {"tests/test_a.py": suite_test("pass")})]
-        if NODE_MAJOR >= 21:
-            suites.append(((NODE_GLOB, pattern("node --test")),
-                           {"test/a.test.js": "require('node:test').test('a', () => {})\n"}))
-        for suite, files in suites:
-            with self.subTest(suite[0]):
-                code, out = self.verify(suite, files=files, env={"FORCE_COLOR": "1"})
+        for runner, line in {
+            "unittest -v": r"test_a ... \033[32mok\033[0m",
+            "node --test": r"\033[34m# pass 1\033[39m",
+            "unittest -v, bytes that are not UTF-8": r"\377\ntest_a ... \033[1;32mok\033[0m",
+        }.items():
+            with self.subTest(runner):
+                code, out = self.verify((f"printf '{line}\\n'", pattern(runner.split(",")[0])))
                 self.assertEqual(code, 0, out)
+
+    def test_real_runner_with_forced_color_is_green(self):
+        color = {"FORCE_COLOR": "1", "PYTHON_COLORS": "1"}
+        for command, runner, files in (
+            (UNITTEST, "unittest -v", {"tests/test_a.py": suite_test("pass")}),
+            (NODE_GLOB, "node --test", {"test/a.test.js": "require('node:test').test('a', () => {})\n"}),
+        ):
+            with self.subTest(runner):
+                if runner == "node --test" and NODE_MAJOR < 21:
+                    self.skipTest("needs node 21+ for test file patterns")
+                probe = f"{command} > raw 2>&1; rc=$?; cat raw; grep -q $'\\033' raw && echo COLORED; exit $rc"
+                code, out = self.verify((probe, pattern(runner)), files=files, env=color)
+                if "COLORED" not in out:
+                    self.skipTest(f"this {runner} prints no color even when forced")
+                self.assertEqual(code, 0, out)
+
+    def test_long_output_after_the_count_stays_green(self):
+        code, out = self.verify(("echo '# pass 3'; seq 1 200000", pattern("node --test")))
+        self.assertEqual(code, 0, out[-300:])
 
     def test_any_red_check_fails_even_when_later_ones_pass(self):
         green = ("echo '# pass 3'", pattern("node --test"))
@@ -77,15 +97,24 @@ class T(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("boom", out)
         skipped = {"tests/test_a.py": suite_test("pass", "@unittest.skip('x')")}
-        code, out = self.verify(first, green, files=skipped)
-        self.assertEqual(code, 1, out)
-        self.assertIn("verify: no test passed", out)
+        for suites in ((first, green), (green, first)):
+            code, out = self.verify(*suites, files=skipped)
+            self.assertEqual(code, 1, out)
+            self.assertIn("verify: no test passed", out)
 
     def test_text_forbids_joining_and_proves_a_red_lint(self):
         text = SKILL.read_text()
         self.assertIn("One command per line, never joined with `&&` or `;`", text)
-        self.assertIn("each test suite gets its own `out=`, `printf` and `grep` lines", text)
-        self.assertRegex(text, r"Prove both ways: .*lint error.*every test skipped.*exits non-zero")
+        self.assertIn("each test suite gets its own block, from `out=` to `grep`", text)
+        self.assertRegex(text, r"Prove both ways: .*lint error.*exits non-zero")
+        self.assertIn("then with all tests of each suite in turn marked as skipped (never filtered out of the run or the "
+                      "output), it exits non-zero", text)
+
+    def test_asks_before_running_a_repo_that_is_not_the_users(self):
+        item = next(line for line in SKILL.read_text().splitlines() if line.startswith("1. Take the repo's real lint"))
+        ask = "When the repo is not the user's own, or you cannot tell, ask before the first command that runs its code"
+        self.assertIn(ask, item)
+        self.assertLess(item.index(ask), item.index("Run each one"))
 
     def test_declined_guard_keeps_the_file_and_is_reported(self):
         text = SKILL.read_text()

@@ -105,6 +105,82 @@ class T(unittest.TestCase):
         self.assertNotIn("on-default", lines)
         self.assertEqual(lines["verify-clean"], "WARN")
 
+    def user_path(self, files):
+        r = subprocess.run(["/bin/bash", str(SCRIPT), str(git_repo(files, commit=True))], capture_output=True, text=True)
+        return next((l for l in r.stdout.splitlines() if l.split()[1:2] == ["user-path"]), "")
+
+    def test_app_without_a_verify_skill_warns_and_names_the_signal(self):
+        for signal, files in {
+            "package.json bin": {"package.json": '{"bin": "cli.js", "scripts": {"dev": "x"}}'},
+            "package.json script dev": {"package.json": '{"scripts": {"dev": "vite"}}'},
+            "package.json script start": {"package.json": '{"scripts": {"start": "node ."}}'},
+            "package.json script serve": {"package.json": '{"scripts": {"serve": "node ."}}'},
+            "pyproject.toml scripts": {"pyproject.toml": '[project.scripts]\nx = "x:main"\n'},
+            "página/index.html": {"página/index.html": "x"},
+            "web app/index.html": {"web app/index.html": "x"},
+        }.items():
+            with self.subTest(signal):
+                line = self.user_path(files)
+                self.assertTrue(line.startswith("WARN"), line)
+                self.assertIn(f"({signal})", line)
+                self.assertIn("judgment call: skip it for a library or if an end-to-end test already starts the real app", line)
+
+    def test_private_package_with_library_fields_is_an_app(self):
+        manifest = '{%s"module": "index.ts", "types": "a.d.ts", "scripts": {"start": "bun ."}}'
+        self.assertTrue(self.user_path({"package.json": manifest % '"private": true, '}).startswith("WARN"))
+        for public in ("", '"private": false, '):
+            self.assertTrue(self.user_path({"package.json": manifest % public}).startswith("PASS"), public)
+
+    def test_app_with_a_committed_verify_skill_passes_with_its_path(self):
+        skill = ".claude/skills/verify-shop/SKILL.md"
+        line = self.user_path({"index.html": "x", skill: "x"})
+        self.assertTrue(line.startswith("PASS"), line)
+        self.assertIn(skill, line)
+
+    def test_ignored_verify_skill_still_warns(self):
+        line = self.user_path({"index.html": "x", ".gitignore": ".claude/\n", ".claude/skills/verify-shop/SKILL.md": "x"})
+        self.assertTrue(line.startswith("WARN"), line)
+
+    def test_staged_empty_or_nested_verify_skill_still_warns(self):
+        for name, files in {
+            "empty": {".claude/skills/verify-shop/SKILL.md": ""},
+            "nested": {".claude/skills/verify-shop/old/SKILL.md": "x"},
+            "no name": {".claude/skills/verify-/SKILL.md": "x"},
+        }.items():
+            with self.subTest(name):
+                line = self.user_path({"index.html": "x", **files})
+                self.assertTrue(line.startswith("WARN"), line)
+        d = git_repo({"index.html": "x"}, commit=True)
+        skill = d / ".claude/skills/verify-shop/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("x")
+        git(d, "add", "-A")
+        self.assertEqual(run(d)[1]["user-path"], "WARN")
+        git(d, "commit", "-qm", "skill")
+        self.assertEqual(run(d)[1]["user-path"], "PASS")
+
+    def test_python_files_of_the_audited_repo_never_run(self):
+        d = git_repo({"package.json": '{"version": "1.0.0", "bin": "a.js"}',
+                      "json.py": "open('ran', 'w').close()\nraise SystemExit\n"}, commit=True)
+        lines = run(d)[1]
+        self.assertFalse((d / "ran").exists())
+        self.assertEqual((lines["user-path"], lines["release-tag"]), ("WARN", "WARN"))
+
+    def test_repo_without_an_app_does_not_warn(self):
+        for name, files in {
+            "skills kit": {"skills/a/exemplo.html": "x", "tests/fixtures/index.html": "x", "scripts/verify": "x"},
+            "docs site": {"docs/index.html": "x"},
+            "library": {"package.json": '{"main": "a.js", "scripts": {"test": "x", "build": "x"}}'},
+            "python library": {"pyproject.toml": '[project]\nname = "x"\n'},
+            "library with a watcher": {"package.json": '{"exports": "./a.js", "scripts": {"dev": "tsup --watch"}}'},
+            "generated pages": {"coverage/index.html": "x", "build/index.html": "x", "__tests__/index.html": "x"},
+            "broken manifest": {"package.json": "{"},
+        }.items():
+            with self.subTest(name):
+                line = self.user_path(files)
+                self.assertTrue(line.startswith("PASS"), line)
+                self.assertIn("no app signal", line)
+
 
 if __name__ == "__main__":
     unittest.main()

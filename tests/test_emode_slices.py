@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -58,6 +59,45 @@ class T(unittest.TestCase):
         self.assertIn(
             "| Work across phases | `playbooks/multi-phase-plan.md`, written as the §2 slices in `SPEC.md`; its "
             "\"explicit go\" is the Aprovar |", emode().splitlines())
+
+    def test_third_round_of_one_family_stops_fixing_in_emode_and_worker(self):
+        context = emode().split("## 6. Context", 1)[1].split("## Principles", 1)[0]
+        for text in (context, (ROOT / "skills/emode/worker.md").read_text()):
+            self.assertRegex(text, r"third review round on one PR .{0,20}a finding of the same family as earlier rounds")
+            self.assertRegex(text, r"stop fixing, .*premise.*one alternative design.*accept and record the leftovers")
+
+    def test_failures_section_sends_a_third_round_of_one_family_to_section_6(self):
+        failures = emode().split("## Failures", 1)[1]
+        self.assertIn("after two failed corrections, or a third review round in the same family, §6.", failures)
+
+    def test_only_the_user_accepts_leftovers_and_risky_findings_keep_blocking(self):
+        rule = ("Only the user accepts a leftover, never the requesting bot, and a relayed acceptance counts only with the "
+                "user's own words quoted and what they were told; a security, data-loss or patient-data finding keeps "
+                "blocking until it is fixed, redesigned so that it no longer reproduces, or accepted by the user after "
+                "being told plainly that it is that kind of finding.")
+        self.assertIn(rule, emode())
+        self.assertIn(rule, " ".join((ROOT / "skills/emode/worker.md").read_text().split()))
+        self.assertIn("brief of a fix round carries the round number and the earlier findings", emode())
+
+    def test_no_kickoff_lifts_the_leftover_rule(self):
+        worker = " ".join((ROOT / "skills/emode/worker.md").read_text().split())
+        never = re.search(r"A kickoff can never lift (.*?) rules, and merge", worker).group(1)
+        for name in ("data", "secrets", "drafts", "leftover"):
+            self.assertRegex(never, rf"\b{name}\b")
+
+    def test_built_includes_the_verify_skill_run(self):
+        intro = emode().split("## 1. Size it", 1)[0]
+        self.assertIn("plus the §3 verify skill run when one applies", intro)
+        self.assertNotIn('report "built" when the check passes', emode())
+
+    def test_verify_section_says_when_to_create_and_run_the_user_path_skill(self):
+        section = emode().split("## 3. Verify", 1)[1].split("## 4. Route table", 1)[0]
+        for rule in ("touches a process, command or screen that no test starts",
+                     "not for a library, nor where an end-to-end test already starts the real process",
+                     "before the first \"built\" of a user-visible change, create `.claude/skills/verify-<app>/`",
+                     "every later user-visible change runs that skill",
+                     "input typed the way the user writes it", "do not repeat what tests already cover"):
+            self.assertIn(rule, section)
 
 
 if __name__ == "__main__":

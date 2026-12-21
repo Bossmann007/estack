@@ -1,81 +1,60 @@
 ---
 name: setup-project
 description: >
-  Bootstrap or repair a repo for the Bossmann agent stack (Claude Code primary; Cursor/Codex/Gemini via scripts/sync-all.sh) (cursor-kit templates,
-  pstack models, Matt Pocock engineering skills, cursor-team-kit,
-  continual-learning, verification-planning, blindspot-pass). Use
-  whenever the user asks to set up / setar / scaffold a project or repo for
-  agents, wire AGENTS.md + PROJECT.md + .claude/state, run first-time Cursor kit
-  install, or says the repo is missing agent memory, checkpoints, docs/agents, or
-  stack integration — even if they do not say "setup-project". Prefer this over
-  ad-hoc copying of templates.
+  Bootstrap or repair a repo for the Bossmann agent stack on Claude Code: AGENTS.md + PROJECT.md + .claude/state,
+  an executable scripts/verify that runs the repo's real checks, docs/agents, and optional companions. Use whenever
+  the user asks to set up / setar / scaffold a project or repo for agents, or says the repo is missing agent memory,
+  checkpoints, scripts/verify, docs/agents or stack integration, even if they do not say "setup-project". Prefer this
+  over ad-hoc copying of templates.
 disable-model-invocation: true
 ---
 
 # Setup project
 
-Orchestrate one coherent per-repo setup on top of the global agent environment (Claude Code, Cursor).
-Compose existing skills and templates — do not rewrite them inline.
+One coherent per-repo setup on top of the global Claude Code environment. Compose existing skills and templates; do not rewrite them inline.
 
 Canonical kit root: `~/Projects/estack` (the git checkout itself, no symlink).
 If missing, resolve from the plugin/repo path that contains `templates/AGENTS.md.template`.
 
 Read `references/layers.md` before writing files so global vs per-repo stays clear.
+`<pstack>` is the `installPath` of `pstack@cursor-plugins` in `~/.claude/plugins/installed_plugins.json`.
 
 ## Locked decisions (this skill)
 
-- **A2**: per-repo setup + **global repair** when MCP / hooks / pstack rule are missing
-- **B3**: support **new empty repo** and **existing workspace** — ask which at start
+- **A2**: per-repo setup + **global repair** when MCP / hooks / pstack are missing
+- **B3**: support **new empty repo** and **existing workspace**; ask which at start
 - **C**: ask interview depth **1 (minimal)** or **2 (completo)** before phase 2+
-- Idempotent: never clobber filled `AGENTS.md` / `PROJECT.md`; only create or fill gaps
+- Idempotent: never clobber a filled `AGENTS.md`, `PROJECT.md` or `scripts/verify`; only create or fill gaps
 - Portuguese OK in chat; keep paths, identifiers, and file contents in English unless the target project is PT-first
 
 ## Process
 
 ### 0. Mode + interview depth
 
-Ask two questions up front (one answer each; lead with the recommended default):
+Ask two questions up front (one answer each; lead with the recommended default), and skip one the user already answered:
 
-1. **Target mode** (recommended: existing workspace if a project root is already open)
-   - **Existing repo** — scaffold into the current project root
-   - **New repo** — confirm name + parent dir (prefer `~/Projects/` or `~/Developer/` if present, else `~`), create dir, `git init`, then `move_agent_to_root` into it **before** writing files
+1. **Target mode** (recommended: existing repo if a project root is already open)
+   - **Existing repo**: scaffold into the current project root
+   - **New repo**: confirm name + parent dir (prefer `~/Projects/`), create it, `git init`, and use its absolute path for every later step
 
 2. **Interview depth**
-   - **1 — Minimal**: issue tracker (via Matt Pocock setup) + "fill PROJECT.md now?"
-   - **2 — Completo**: everything in 1, plus confirm stack summary, offer codebase-memory index, note poteto/pstack as default for non-trivial work, **offer quality gates** for JS/TS (measure-only; point at kit playbook + `docs/prompts/05-quality-gates-install.md`), **arrumar ai-memory** (install/repair companion by reading `../setup-ai-memory/SKILL.md`; see §6c), remind kit skills `verification-planning` + `blindspot-pass` and the built-in `/simplify`, and point at `docs/02-playbook-onboarding.md` for the stranger path
-
-If the user already stated mode/depth in the trigger message, skip the matching question.
+   - **1, Minimal**: issue tracker (via Matt Pocock setup) + "fill `PROJECT.md` now?"
+   - **2, Completo**: everything in 1, plus confirm the stack summary and offer quality gates (step 6), ai-memory (step 7) and the codebase-memory index (step 8)
 
 ### 1. Global pré-check (repair only if broken)
 
-On Claude Code the table below maps to: MCP → `claude mcp list` (codebase-memory, context7, ai-memory); hooks → `~/.claude/settings.json`; pstack/superpowers → `claude plugin list`. Repair any tool in one go with `~/Projects/estack/scripts/sync-all.sh` (merge-safe). Cursor-only paths (`~/.cursor/...`) apply when Cursor is the active tool.
-
-Check, do not duplicate:
-
-| Check | Healthy signal | Repair |
-|-------|----------------|--------|
-| pstack models | `~/.cursor/rules/pstack-models.mdc` exists | Follow `/setup-pstack` (detect models → confirm → write rule) |
-| Hooks | `~/.cursor/hooks.json` has sessionStart / afterFileEdit / stop | Restore via kit `./scripts/sync-hooks.sh` (**merge-safe** — preserves companions like ai-memory); do not invent a second hook system inside the repo; do not overwrite hooks.json from scratch when companions are present |
-| ai-memory companion | Binary on PATH or `~/Applications/ai-memory/ai-memory`; `curl` `http://127.0.0.1:49374/mcp` → 405; MCP `ai-memory` in `~/.cursor/mcp.json`; hooks.json has kit **and** ai-memory commands | **Repair if broken** by reading `../setup-ai-memory/SKILL.md` (or `scripts/install-ai-memory.sh`). If never installed: depth 1 → one-line note + skip; depth 2 → install/repair in §6c (default recommend yes on this stack). Keep AGENTS/PROJECT/checkpoint authoritative |
-| Plugins | cursor-team-kit, continual-learning, pstack available | If missing, tell user to `/add-plugin` (or install this `estack` plugin); do not fake plugin install |
+1. Run `~/Projects/estack/scripts/doctor`: MCP servers, skill links, hook files and ai-memory, one PASS or FAIL line each. A FAIL in one of those: repair with `TOOLS=claude ~/Projects/estack/scripts/sync-all.sh` (merge-safe) and rerun `doctor` to confirm. ai-memory is never installed when all three are absent: the binary (`command -v ai-memory` or `~/Applications/ai-memory/ai-memory`), its line in `claude mcp list`, and its hooks in `~/.claude/settings.json`; then leave it to step 7 and add `SKIP_AI_MEMORY=1`. Any one present with a FAIL is broken: repair it.
+2. Check that `<pstack>` resolves and `~/.claude/rules/pstack-models.md` exists. Plugin missing: tell the user, do not fake an install. Rule missing: the user runs `/setup-pstack`.
 
 Summarize what was OK vs repaired in one short block before continuing.
 
-### 2. Cursor-kit scaffold (idempotent)
+### 2. Kit scaffold (idempotent)
 
-From kit templates (`templates/AGENTS.md.template`, `templates/PROJECT.md.template`, `state/checkpoint.json.example`, `templates/gitignore.snippet`):
+Run `~/Projects/estack/scripts/install.sh <repo>`; without that checkout, copy the same files from this plugin's root (`templates/`, `state/checkpoint.json.example`). It creates only what is absent. Check each:
 
-1. Ensure `.claude/state/` exists; verify with `test -d`
-2. Create `AGENTS.md` only if absent — continual-learning sections only; if you created it, check with `grep -c '^## Learned'` (expect 2):
-   - `## Learned User Preferences`
-   - `## Learned Workspace Facts`
-3. Create `PROJECT.md` only if absent; verify with `test -s PROJECT.md`
-4. Create `.claude/state/checkpoint.json` only if absent; check it parses with `python3 -m json.tool`
-5. Append kit gitignore snippet if `checkpoint.json` ignore is missing; verify with `git check-ignore .claude/state/checkpoint.json`
-
-Prefer the kit's `scripts/install.sh` when the machine has `~/Projects/estack` linked; otherwise copy the same files from this plugin repo root.
-
-Do **not** copy global `~/.cursor/rules` into the project.
+1. `AGENTS.md`: if this run created it, check that `grep -c '^## Learned' AGENTS.md` prints 2. Do not invent learned bullets
+2. `PROJECT.md`: verify with `test -s PROJECT.md`
+3. `.claude/state/checkpoint.json`: check it parses with `python3 -I -m json.tool`, and that `.gitignore` covers it with `git check-ignore`
 
 Check: `git status --short` shows no new (`??`) file beyond the ones above; it may still list changes you did not make.
 
@@ -94,86 +73,52 @@ Check: every command in `PROJECT.md` exists in a manifest; confirm with `grep`.
 
 ### 4. Matt Pocock engineering config
 
-Run the **same process** as `/setup-matt-pocock-skills` (explore → section questions → confirm draft → write):
+Follow `skills/setup-matt-pocock-skills/SKILL.md` under the kit root, which `sync-claude.sh` does not link (explore → section questions → confirm draft → write) with its templates:
 
-- `docs/agents/issue-tracker.md`
-- `docs/agents/domain.md`
-- `docs/agents/triage-labels.md` only if `triage` skill is installed
-- `## Agent skills` block in existing `AGENTS.md` or `CLAUDE.md` (never create the other when one exists; if neither exists, `AGENTS.md` is the kit default — create it in phase 2 first)
+- `docs/agents/issue-tracker.md` and `docs/agents/domain.md`; `docs/agents/triage-labels.md` only if the `triage` skill is installed
+- `## Agent skills` block in the existing `AGENTS.md` or `CLAUDE.md` (never create the other when one exists)
 
-Reuse the kit's `setup-matt-pocock-skills` templates.
+### 5. `scripts/verify` (every depth)
 
-### 5. Continual-learning ready
+One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emode` all depend on it.
 
-Ensure `AGENTS.md` matches the plugin contract (two learned sections, plain bullets only).
-Document for the user (do not invent secrets):
+1. Take the repo's real lint, typecheck, test and build commands from its manifests and CI (`package.json`, `pyproject.toml`, workflows). Run each one and verify it works before it goes in. None invented.
+2. No `scripts/verify` yet: write it in the shape below, then `chmod +x scripts/verify`. It exists: keep it, make it executable, and check it against item 3; propose a missing part as a diff instead of rewriting the file. If the user declines it, keep the file as it is and report "exists, no guard".
 
-- Transcripts: `~/.cursor/projects/<workspace-slug>/agent-transcripts/`
-- Incremental index: `.cursor/hooks/state/continual-learning-index.json` (created by the plugin when it runs)
+   ```bash
+   #!/usr/bin/env bash
+   set -euo pipefail
+   cd "$(dirname "$0")/.."
+   unset FORCE_COLOR CLICOLOR_FORCE
+   LINT_COMMAND
+   TYPECHECK_COMMAND
+   BUILD_COMMAND
+   out=$(TEST_COMMAND 2>&1) || { printf '%s\n' "$out"; exit 1; }
+   printf '%s\n' "$out"
+   grep -qE 'TEST_COUNT' <<<"$out" || { echo "verify: no test passed" >&2; exit 1; }
+   ```
 
-Do not invent learned bullets during setup.
+   One command per line, never joined with `&&` or `;`: `set -e` ignores a red command that is not last in an `&&` list. Keep the `unset`: forced color breaks the count match. Drop a line the repo has no command for; each test suite gets its own `out=`, `printf` and `grep` lines.
 
-If this run created `AGENTS.md`, check: `grep -c '^## Learned' AGENTS.md` prints 2.
+   `TEST_COUNT` matches the runner's own passed-tests line, copied from its real output, never a total that counts skipped tests: `^(ℹ|#) pass [1-9][0-9]*$` for `node --test`, `\.\.\. ok$` for `unittest -v`. Give node the real test files by pattern, such as `node --test 'test/**/*.test.js'`, never the bare command, which counts a helper file in `test/` as a pass. Known limit: node also counts a matched file with no test in it as a pass.
+3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with a deliberate lint error, then with each suite in turn pointed at an empty folder, then with every test skipped, it exits non-zero. Undo each change and confirm exit 0 again.
+4. The repo has no test: `scripts/verify` stays red. Say so and offer the first test through `../tdd/SKILL.md`; never drop the `grep` guard to make it pass; confirm it still exits non-zero.
+5. The repo has an app: run `../senior-check/scripts/senior-check.sh <repo>` and check its `user-path` line. On WARN, or when you see an app that it reports as "no app signal" (a Python or Go server, a monorepo, mobile), offer (unless it is a library or an end-to-end test already starts the real process) to create the project-local skill that drives the app the way a user does, by reading `<pstack>/skills/create-verification-skill/SKILL.md` (write it to `.claude/skills/verify-<app>/`, not `.cursor/`).
 
-### 6. Team-kit + pstack reminders
+### 6. Quality gates offer (depth 2, JS/TS only)
 
-- Confirm cursor-team-kit skills (CI/PR/review, `deslop`) are available; if not, instruct `/add-plugin cursor-team-kit`
-- pstack: only invoke `/setup-pstack` when phase 1 found the rule missing; otherwise one line that models already apply to new sessions
-- Depth **2** only: note that non-trivial engineering should prefer `/poteto-mode` when that skill is installed
+Offer the **measure-only** gates when `git grep -l max-lines -- '.eslintrc*' 'eslint.config.*'` finds no rule. If yes, follow the kit's `docs/prompts/05-quality-gates-install.md` (copy, adapt paths, measure, **do not autofix**) and confirm the measure command runs. Other stacks: N/A.
 
-### 6a. Kit verification / cleanup skills
+### 7. ai-memory companion
 
-Prefer the **cursor-kit plugin** (`~/.cursor/plugins/local/cursor-kit/skills/`
-or marketplace/local plugin path). Do **not** also copy these into
-`~/.cursor/skills/` on desktop — duplicates confuse which copy is live.
+1. Installed but broken (any depth), or never installed and the user accepts it (depth 2): read `../setup-ai-memory/SKILL.md` and verify with `doctor` (its `mcp ai-memory`, `hook files` and `ai-memory healthz` lines). Depth 1 and never installed: one line saying it was skipped.
+2. Healthy: seed the repo with `~/Projects/estack/scripts/seed-project.sh <repo>` and check that it prints `done`. `AI_MEMORY_BOOTSTRAP=1` sends repo text to the configured LLM: only with the user's consent.
 
-| Skill | When to point the user at it |
-|-------|------------------------------|
-| `verification-planning` | Before non-trivial implement — evidence path + budget |
-| `/simplify` (built-in) | After behavior is proven — readability without behavior change |
-| `blindspot-pass` | Second pass before ship (edges / silent failures) |
+### 8. Optional smoke (depth 2 or when user asks)
 
-If the plugin is missing and Cloud/VM needs the kit skills, run
-`scripts/install-cloud-skills.sh` (copies only when plugin absent, unless
-`FORCE_USER_SKILLS=1`). Desktop sync: rsync kit → local plugin, then Reload.
+Offer, do not force: `codebase-memory` `index_repository` for this root, then confirm `list_projects` lists it.
 
-Depth **2**: add a short **Agent skills** note in `AGENTS.md` or
-`docs/agents/` only if the Matt phase already maintains an Agent skills block —
-list the three triggers in one line each. Depth **1**: mention in the Done
-report only.
-
-### 6b. Quality gates offer (depth 2 only)
-
-If interview depth is **2** and the repo looks JS/TS (`package.json` with js/ts tooling, or `*.ts`/`*.tsx` dominant):
-
-1. Ask whether to install **measure-only** quality gates from `templates/quality-gates/` (recommended default when no ESLint max-lines rule exists); check first with `ls .eslintrc* eslint.config.*`.
-2. If yes, follow kit `docs/prompts/05-quality-gates-install.md` (copy templates, adapt paths, run measure, **do not autofix**); confirm the measure command runs and exits.
-3. Always point to kit `docs/02-playbook-onboarding.md` and `docs/tools/05-quality-gates.md`; verify both paths exist.
-4. If not JS/TS, one line: quality-gates templates are N/A; document whatever gate the stack uses in `PROJECT.md` and check the line landed with `grep`.
-5. If the target repo will be used from Cursor **Projects** (Cloud) and has no `.cursor/environment.json`, offer to copy kit `templates/cloud/environment.json` → `.cursor/environment.json` so Builds install kit skills on the VM (see `docs/tools/09-cloud-projects.md`); verify with `test -f .cursor/environment.json`.
-
-### 6c. ai-memory companion — arrumar (always check; install on depth 2)
-
-Part of stack setup. Delegate by reading `../setup-ai-memory/SKILL.md` — do not reimplement upstream.
-
-1. **Always (depth 1 + 2):** if companion is installed but broken (no binary, server down, MCP missing, or hooks wiped), **repair** by reading `../setup-ai-memory/SKILL.md` / `scripts/install-ai-memory.sh`. After repair, confirm kit hooks still present (`./scripts/sync-hooks.sh` is merge-safe; check `grep -c ai-memory ~/.cursor/hooks.json`).
-2. **Depth 2 only:** if companion was never installed, **install** it (recommended default on this stack; user may decline once). Point at `docs/prompts/07-ai-memory-wire.md` + `docs/tools/10-ai-memory.md`; verify with the step 4 checks in `../setup-ai-memory/SKILL.md`.
-3. **Depth 1:** if never installed, one line: long-horizon wiki skipped; use depth 2 or `/setup-ai-memory` later (check: `test -x ~/Applications/ai-memory/ai-memory || command -v ai-memory`).
-4. Reminder: new Cursor repos auto-capture once companion is healthy — no per-repo reinstall. Optional `.ai-memory.toml` only if the user wants custom workspace/project naming; check it with `cat`.
-5. **Seed the new project (all depths, when ai-memory is healthy):** run `~/Projects/estack/scripts/seed-project.sh <repo>`. It installs the ai-memory routing snippet + managed skills into the repo (`install-instructions --compact`), applies the cross-project **profile** as a managed block via `ai-memory profile apply` (no-op until >=2 projects share a habit), and, only with `AI_MEMORY_BOOTSTRAP=1` on an existing git repo and user consent (sends repo text to the configured LLM), runs `ai-memory bootstrap`. Handoff/brief delivery at SessionStart needs no repo step.
-6. Keep AGENTS / PROJECT / checkpoint authoritative; verify with `git status --short` that you added no new (`??`) file beyond what this skill created. Report: OK | repaired | installed | declined | N/A (non-macOS / blocked).
-
-Do not reinvent matt-pocock, pstack, or ai-memory core here.
-
-### 7. Optional smoke (depth 2 or when user asks)
-
-Offer, do not force. Done when each offered check printed its result:
-
-1. `codebase-memory` `index_repository` / `list_projects` for this root; confirm the root is listed
-2. If ai-memory wired: `curl` loopback `/mcp` → 405, or MCP `memory_status`; check the code
-3. Point at kit smoke A/B/C in `docs/02-playbook-onboarding.md` (continue / PROJECT decision / failure retry); verify the file exists
-
-### 8. Done report
+### 9. Done report
 
 Always end with a compact checklist:
 
@@ -182,38 +127,30 @@ Always end with a compact checklist:
 
 - Mode: existing | new (`path`)
 - Interview: minimal | completo
-- Global: OK | repaired (list)
+- Global: OK | repaired (list) | action needed (list)
 - Created/updated: (file list)
 - Matt Pocock: issue tracker = …
-- Quality gates: offered | installed (measure) | N/A | declined
-- ai-memory: OK | repaired | installed | declined | N/A
-- Kit skills: verification-planning / blindspot-pass / setup-ai-memory = plugin | missing
-- Plugins: team-kit / continual-learning / pstack = present | action needed
-- Playbook: docs/02-playbook-onboarding.md
-- External inventory: docs/EXTERNAL-COMPONENTS.md
-- Next: reload window if MCP/plugins changed; then normal work (or `/poteto-mode` for non-trivial)
+- scripts/verify: exit code, N tests | red: no tests yet | exists, no guard (diff declined)
+- User-path skill: `path` | offered | declined | N/A (no app)
+- Quality gates: installed (measure) | declined | N/A
+- ai-memory: OK | repaired | installed | declined | skipped
+- Next: `/emode` for the first non-trivial task
 ```
 
 Check: each line comes from a step result, none guessed.
 
 ## Failures
 
-- `~/.cursor/hooks.json` has no kit hooks → run `./scripts/sync-hooks.sh` (merge-safe) and recheck step 1.
-- `curl` to `/mcp` does not return 405 → repair by reading `../setup-ai-memory/SKILL.md`, then rerun the check.
-- `move_agent_to_root` fails after `git init` → stop and ask the user to open the new folder.
+- `doctor` still prints FAIL after the repair → report that line and its detail as action needed, and go on with the per-repo steps.
+- `scripts/verify` exits 0 with zero or only skipped tests → `TEST_COUNT` is too loose; copy the runner's passed-test line again and repeat step 5 item 3.
+- A real check fails on the untouched repo → keep it in `scripts/verify`, report the output, and do not fix app code here.
 
 ## Guardrails
 
-- Composition over duplication: delegate to `setup-pstack`, `setup-matt-pocock-skills`, `../setup-ai-memory/SKILL.md`; fill `PROJECT.md` from manifests inline (no separate `project-brain` skill)
-- No competing **episodic** state — AGENTS.md + PROJECT.md + `.claude/state` stay authoritative; ai-memory wiki is an optional long-horizon companion (not a second checkpoint)
-- No Hermes / OMH runtime assumptions
-- Windows users may still use `scripts/install.ps1`; on macOS/Linux prefer `scripts/install.sh`
-- Global hooks: merge, do not clobber companions (`./scripts/sync-hooks.sh` is merge-safe)
-- If `move_agent_to_root` fails after creating a new repo, stop and ask the user to open that folder before writing further project files
+- Composition over duplication: delegate to the skills named above; no separate `project-brain` skill
+- No competing **episodic** state: AGENTS.md + PROJECT.md + `.claude/state` stay authoritative; the ai-memory wiki is a long-horizon companion, not a second checkpoint
+- Global hooks: merge, never overwrite; companions (ai-memory, rtk) stay
 
 ## Out of scope
 
-- Implementing app features inside the target repo
-- Forking ai-memory
-- Rewriting global hooks from scratch when they already work
-- Full skill-creator eval loops (separate follow-up)
+- Implementing app features inside the target repo, forking ai-memory, rewriting global hooks that already work

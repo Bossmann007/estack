@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `senior-check` prints a `user-path` line: WARN when a repo with an app has no committed, non-empty `.claude/skills/verify-<app>/SKILL.md`, PASS with the path when it has one, PASS "no app signal" otherwise. `emode` §3 says when to create that skill (pstack `create-verification-skill`), when it is not worth it, and when to run it.
+- `emode` §6 and `worker.md`: a third review round on one PR with a finding of the same family stops the fixing; the shared premise is tested and the requester gets one alternative design or the option to accept the leftovers, which only the user can take and no kickoff can lift.
+- `setup-project` is Claude Code first and 63 lines shorter: every setup leaves an executable `scripts/verify` that fails when no test passed, and offers the project-local verify skill when the repo has an app. The cursor-team-kit, Cursor plugin path, transcript and cloud steps are gone.
+- `retro` reads pstack `technical-writing` by path instead of calling a skill that does not exist, and gained the checks and failure rows `skill-lint` requires; its parity case grades the new Read (not rerun).
 - `skills/emode/SKILL.md` §5: an allowed merge in `estack`, `One` or `bots` runs through `scripts/safe-merge`; other repos pin the reviewed head. `setup-project` names the plugin `estack`, not `cursor-kit`.
 - `skills/emode/SKILL.md` §2: work that needs more than one PR is cut into vertical slices inside `SPEC.md`, in the shape of pstack's `multi-phase-plan`, under the same single approval; slices run in parallel only with merged dependencies and disjoint files; foggy multi-session work starts in `wayfinder`. Slicing rules adapted from Matt Pocock's `to-tickets` (credited in `NOTICE.md`), which stays out of the kit.
 - The Claude Code plugin is now `estack` (was `cursor-kit`): install `estack` instead of `cursor-kit`, and slashes start with `/estack:`. The marketplace keeps its name, and its `renames` map migrates an enabled `cursor-kit`.

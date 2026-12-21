@@ -122,6 +122,7 @@ class T(unittest.TestCase):
                 line = self.user_path(files)
                 self.assertTrue(line.startswith("WARN"), line)
                 self.assertIn(f"({signal})", line)
+                self.assertIn("judgment call: skip it if an end-to-end test already starts the real app", line)
 
     def test_app_with_a_committed_verify_skill_passes_with_its_path(self):
         skill = ".claude/skills/verify-shop/SKILL.md"

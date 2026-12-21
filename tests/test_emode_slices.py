@@ -67,9 +67,12 @@ class T(unittest.TestCase):
 
     def test_verify_section_says_when_to_create_and_run_the_user_path_skill(self):
         section = emode().split("## 3. Verify", 1)[1].split("## 4. Route table", 1)[0]
-        self.assertRegex(section, r"before the first \"built\" of a user-visible change, create its "
-                                  r"`\.claude/skills/verify-<app>/`")
-        self.assertIn("every later user-visible change runs that skill", section)
+        for rule in ("touches a process, command or screen that no test starts",
+                     "not for a library, nor where an end-to-end test already starts the real process",
+                     "before the first \"built\" of a user-visible change, create `.claude/skills/verify-<app>/`",
+                     "every later user-visible change runs that skill",
+                     "input typed the way the user writes it", "do not repeat what tests already cover"):
+            self.assertIn(rule, section)
 
 
 if __name__ == "__main__":

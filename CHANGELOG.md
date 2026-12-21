@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- `senior-check` prints a `user-path` line: WARN when a repo with an app has no tracked `.claude/skills/verify-<app>/SKILL.md`, PASS with the path when it has one, PASS "no app signal" otherwise. `emode` §3 says when to create that skill (pstack `create-verification-skill`) and when to run it.
+- `senior-check` prints a `user-path` line: WARN when a repo with an app has no tracked `.claude/skills/verify-<app>/SKILL.md`, PASS with the path when it has one, PASS "no app signal" otherwise. `emode` §3 says when to create that skill (pstack `create-verification-skill`) when it is not worth it, and when to run it.
 - `emode` §6 and `worker.md`: a third review round on one PR with a finding of the same family stops the fixing; the shared premise is tested and the requester gets one alternative design or the option to accept the leftovers.
 - `setup-project` is Claude Code first and 68 lines shorter: every setup leaves an executable `scripts/verify` that fails when no test passed, and offers the project-local verify skill when the repo has an app. The cursor-team-kit, Cursor plugin path, transcript and cloud steps are gone.
 - `retro` reads pstack `technical-writing` by path instead of calling a skill that does not exist, and gained the checks and failure rows `skill-lint` requires; its parity case grades the new Read (not rerun).

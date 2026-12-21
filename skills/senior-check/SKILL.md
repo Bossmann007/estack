@@ -23,7 +23,7 @@ print. It checks the repo root only: a monorepo's sub-packages need a manual loo
 - FAIL: blocks closing the phase, not the "built" of one change (no verify, verify red, commits only on this disk,
   latest default-branch commits without a PR, manifest without a committed lockfile, no README, secret in history).
 - WARN: a gap a senior would close soon (no CI, runtime not pinned, tag behind the manifest, no CHANGELOG, no ADRs,
-  SPEC without `Approved:`, a few direct commits: rebase-merged PRs look direct, so confirm before reporting).
+  SPEC without `Approved:`, a few direct commits: rebase-merged PRs look direct, so confirm before reporting; `user-path`: an app with no committed `verify-<app>` skill, where "app" is a root `package.json` with `bin` or a `dev`/`start`/`serve` script, `pyproject.toml` scripts, or an `index.html` outside docs, tests and examples; other shapes, such as a Python web server, print "no app signal", so look yourself).
 - gitleaks FAIL: triage with `gitleaks git . --redact -v` first; a demo fixture is a false positive (add it to
   `.gitleaksignore` by fingerprint, in a PR), a real key means "tell Enzo to rotate it" (never print the value).
 

@@ -59,6 +59,18 @@ class T(unittest.TestCase):
             "| Work across phases | `playbooks/multi-phase-plan.md`, written as the §2 slices in `SPEC.md`; its "
             "\"explicit go\" is the Aprovar |", emode().splitlines())
 
+    def test_third_round_of_one_family_stops_fixing_in_emode_and_worker(self):
+        context = emode().split("## 6. Context", 1)[1].split("## Principles", 1)[0]
+        for text in (context, (ROOT / "skills/emode/worker.md").read_text()):
+            self.assertRegex(text, r"third review round on one PR .{0,20}a finding of the same family as earlier rounds")
+            self.assertRegex(text, r"stop fixing, .*premise.*one alternative design.*accept and record the leftovers")
+
+    def test_verify_section_says_when_to_create_and_run_the_user_path_skill(self):
+        section = emode().split("## 3. Verify", 1)[1].split("## 4. Route table", 1)[0]
+        self.assertRegex(section, r"before the first \"built\" of a user-visible change, create its "
+                                  r"`\.claude/skills/verify-<app>/`")
+        self.assertIn("every later user-visible change runs that skill", section)
+
 
 if __name__ == "__main__":
     unittest.main()

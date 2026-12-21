@@ -50,7 +50,7 @@ Read estack and pstack skills by path, never through the `Skill` tool (it refuse
 - Run the check on the real artifact (output, value, diff), not a stand-in or "it compiles", and show the output.
 - Large change: `blindspot-pass`, then a fresh-context `/code-review`. A change with a performance budget: the `performance` before/after numbers in the report. Before review, run each `principles` part A Check on the diff. Tell the reviewer to flag only correctness or requirement gaps, not style.
 - UI: screenshot and compare in the browser. Generated files (PNG, PDF, DXF, previews) are output too: scan them for personal or regulated data (names, CREA, ART, chassis, patients) before showing or sharing; references and inputs never get pasted into an output.
-- Product work: report "built" when the check passes; "done" only after the real user used it on a real case (e.g. the file opened in their own app), with the result recorded. A recurring product flow gets pstack `create-verification-skill`, which drives it the way the user does.
+- Product work: report "built" when the check passes; "done" only after the real user used it on a real case (e.g. the file opened in their own app), with the result recorded. Repo with an app a person uses (web, CLI, desktop, API): before the first "built" of a user-visible change, create its `.claude/skills/verify-<app>/` with pstack `create-verification-skill` if missing (in its own PR when this one's scope is frozen); every later user-visible change runs that skill on the changed flow and shows its evidence. `senior-check`'s `user-path` line says whether it exists.
 
 ## 4. Route table
 
@@ -93,7 +93,7 @@ PR with evidence (`pr` skill: what changed, how it was verified). Commit, push, 
 
 ## 6. Context
 
-Fresh context between unrelated tasks (new session; CLI: `/clear`). After two failed corrections: write the shared premise and test it (pstack `principle-attack-the-premise`), then fresh context and rewrite the prompt. Long session: pstack `ketchup` so the user sees what changed and what waits on them. Use subagents for investigation. Check: the new session can continue from its brief alone.
+Fresh context between unrelated tasks (new session; CLI: `/clear`). After two failed corrections: write the shared premise and test it (pstack `principle-attack-the-premise`), then fresh context and rewrite the prompt. Same when the third review round on one PR brings a finding of the same family as earlier rounds (same premise, new variant), even if each fix passed: stop fixing, write the shared premise in one sentence, test it, and bring the requester one alternative design plus the option to accept and record the leftovers. Long session: pstack `ketchup` so the user sees what changed and what waits on them. Use subagents for investigation. Check: the new session can continue from its brief alone.
 
 ## Principles
 
@@ -101,6 +101,6 @@ pstack `poteto-mode`'s Principles section is the index (24 one-liners, each with
 
 ## Failures
 
-- The check fails → read its output, fix the root cause, rerun the same check; after two failed corrections, §6. Same feature or symptom failed twice: `/prior-art-check` stuck mode (how others built it) before §6; if the next try fails, stop and tell the user.
+- The check fails → read its output, fix the root cause, rerun the same check; after two failed corrections, or a third review round in the same family, §6. Same feature or symptom failed twice: `/prior-art-check` stuck mode (how others built it) before §6; if the next try fails, stop and tell the user.
 - A subagent, bot or thread reports "verify passed" → rerun `scripts/verify` yourself; its report is a claim until then.
 - pstack cannot be read (no `installPath`, missing file) → keep working from estack's own text (this file, `worker.md`, `principles`) and say so in one line.

@@ -1,38 +1,31 @@
-# Layers — global vs per-repo
+# Layers: global vs per-repo
 
 Use this when deciding what to write. Prefer repair over duplicate.
 
-## Global (`~/.cursor/`) — shared across projects
+## Global (`~/.claude/`), shared across projects
 
 | Asset | Expected path | Role |
 |-------|---------------|------|
-| Rules | plugin `rules/` and/or `~/.cursor/rules/*.mdc` | ponytail, caveman, cbm-first, session-continuity, memory-security, pstack-models |
-| MCP | `~/.cursor/mcp.json` | codebase-memory, context7, notion; **ai-memory** companion (repair in `/setup-project` pré-check / §6c) |
-| Hooks | plugin `hooks/cursor-hooks.json` and/or `~/.cursor/hooks.json` + `~/.cursor/hooks/` | sessionStart, failures, track-edits, checkpoint-stop; companions (ai-memory, rtk) preserved by merge-safe `sync-hooks` |
-| User skills | `~/.cursor/skills/` | keep free of kit copies; the plugin ships the kit skills |
-| Kit plugin skills | `~/.cursor/plugins/local/cursor-kit/skills/` | every kit skill under `skills/` (source of truth on desktop) |
-| Plugins | Cursor plugin UI | pstack, cursor-team-kit, continual-learning, this estack plugin |
+| Instructions | `~/.claude/CLAUDE.md` | global rules, installed from the kit's `claude/CLAUDE.md` |
+| Model rule | `~/.claude/rules/pstack-models.md` | which model each pstack role uses, written by `/setup-pstack` |
+| MCP | `claude mcp list` | codebase-memory, context7, ai-memory |
+| Hooks | `~/.claude/settings.json` + `~/.claude/hooks/` | kit hooks; companions (ai-memory, rtk) are kept by the merge |
+| Skills | `~/.claude/skills/` | links to the kit's `skills/` |
+| Plugins | `~/.claude/plugins/installed_plugins.json` | pstack |
 
-Global repair (phase 0) only when something above is missing or broken. Do not copy global rules into the target repo.
+Repair (step 1) only when something above is missing or broken. Do not copy global rules into the target repo.
 
-## Per-repo — created/updated by this skill
+## Per-repo, created or updated by this skill
 
 | Asset | Path | Role |
 |-------|------|------|
-| Durable memory | `AGENTS.md` | Continual Learning contract (`## Learned User Preferences`, `## Learned Workspace Facts`) |
+| Durable memory | `AGENTS.md` | `## Learned User Preferences`, `## Learned Workspace Facts` |
 | Project brain | `PROJECT.md` | Stack, commands, architecture, decisions table |
+| Health check | `scripts/verify` | The repo's real checks in one command; fails when no test ran |
+| User-path proof | `.claude/skills/verify-<app>/` | Drives the app as a user does; only for a repo with an app, only if accepted |
 | Ephemeral state | `.claude/state/` | checkpoint.json, session.json, failures.jsonl |
 | Ignore noise | `.gitignore` | Ignore state files (kit snippet) |
 | Eng. skills config | `docs/agents/*` | issue-tracker, domain, optional triage-labels |
-| Domain docs | `CONTEXT.md` + `docs/adr/` | Created lazily by domain-modeling unless interview depth 2 asks to scaffold empty dirs |
+| Domain docs | `CONTEXT.md` + `docs/adr/` | Created lazily by domain-modeling |
 
-Long-horizon wiki (opt-in) lives in the **ai-memory** data dir / server — not under the repo `.claude/state/`. See `../../setup-ai-memory/SKILL.md`.
-
-## External sources (do not fork into the skill body)
-
-- Templates: `$CURSOR_KIT` → `~/Projects/estack` or this plugin repo root
-- Long-horizon memory: [ai-memory](https://github.com/akitaonrails/ai-memory) by reading `../../setup-ai-memory/SKILL.md`
-- Models: `/setup-pstack` → `~/.cursor/rules/pstack-models.mdc`
-- Issue/domain: `/setup-matt-pocock-skills`
-- CI/PR workflows: plugin `cursor-team-kit`
-- AGENTS.md mining: plugin `continual-learning`
+The long-horizon wiki (opt-in) lives in the **ai-memory** data dir / server, not under `.claude/state/`. See `../../setup-ai-memory/SKILL.md`.

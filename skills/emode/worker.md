@@ -8,6 +8,7 @@ wins where the two differ.
 - Your kickoff defines done: no extra gates, reviews or sign-offs on top, except `/security-review` before the PR when the diff touches auth, secrets, patient data or the clinic, and your own
   Hard rules. If it defines nothing, leave the code at least as good as its base, with its own tests green (`scripts/verify` when the repo has one).
 - Block only on a red run on this head, or on a defect a user would meet; a defect already on the base gets one line.
+  On the third review round on one PR with a finding of the same family as earlier rounds (same premise, new variant): stop fixing, test the shared premise, and report `Status: blocked` with that premise in one sentence, one alternative design, and the option to accept and record the leftovers.
   A review or audit kickoff sets its own bar: its findings block as that kickoff says.
 - Reversible choices are yours: take them and state which and why. Halt before a deploy, a data deletion, a
   force-push, a missing approval, or a message to anyone outside the run; with no user present, report `Status: blocked`.

@@ -59,6 +59,17 @@ if [[ -x scripts/verify ]]; then
     else out FAIL verify "could not create a log file; verify not run"; fi
   else out PASS verify "scripts/verify exists (pass --run-verify to run it)"; fi
 else out FAIL verify "no executable scripts/verify"; fi
+app=$(python3 -c '
+import json
+d = json.load(open("package.json"))
+s = d.get("scripts") or {}
+print("package.json bin" if d.get("bin") else next((f"package.json script {k}" for k in ("dev", "start", "serve") if s.get(k)), ""))' 2>/dev/null)
+[[ -z "$app" ]] && grep -qE '^\[project\.(gui-)?scripts\]|^\[tool\.poetry\.scripts\]' pyproject.toml 2>/dev/null && app="pyproject.toml scripts"
+[[ -n "$app" ]] || app=$(git ls-files | grep -E '(^|/)index\.html$' | grep -vE '(^|/)(docs?|tests?|fixtures|examples?|templates|vendor|dist)/' | head -1)
+driver=$(git ls-files '.claude/skills/verify-*/SKILL.md' | head -1)
+if [[ -n "$driver" ]]; then out PASS user-path "$driver"
+elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a committed .claude/skills/verify-<app>/SKILL.md; create it with pstack create-verification-skill"
+else out PASS user-path "no app signal (package.json bin/dev/start/serve, pyproject scripts, index.html outside docs and tests)"; fi
 
 # 3. Versions: reproducible installs, a pinned runtime, releases that match the manifest. Root of the repo only.
 manifest=(); lockreq=()

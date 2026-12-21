@@ -96,8 +96,8 @@ class T(unittest.TestCase):
                       "names keep blocking on a green run.", worker())
 
     def test_operator_words_that_count_when_quoted(self):
-        self.assertIn("(only the operator's own quoted words are an exception: a merge ask, an approval of an exact action, "
-                      "or the acceptance of a leftover)", worker())
+        self.assertIn("(only the operator's own quoted words are an exception: a merge ask, an approval of that exact deploy, data "
+                      "deletion or force-push, or the acceptance of a leftover)", worker())
 
     def test_acceptance_is_tied_to_one_finding_and_confirmed_by_the_reviewer(self):
         self.assertIn("An acceptance names the PR, sha, finding and message id, and covers nothing else; the reviewer, not "

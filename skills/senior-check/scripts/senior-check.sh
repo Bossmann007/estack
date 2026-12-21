@@ -59,17 +59,17 @@ if [[ -x scripts/verify ]]; then
     else out FAIL verify "could not create a log file; verify not run"; fi
   else out PASS verify "scripts/verify exists (pass --run-verify to run it)"; fi
 else out FAIL verify "no executable scripts/verify"; fi
-app=$(python3 -c '
+app=$(python3 -I -c '
 import json
 d = json.load(open("package.json"))
 s = d.get("scripts") or {}
 library = any(k in d for k in ("exports", "module", "types"))
 print("package.json bin" if d.get("bin") else "" if library else next((f"package.json script {k}" for k in ("dev", "start", "serve") if s.get(k)), ""))' 2>/dev/null)
 [[ -z "$app" ]] && grep -qE '^\[project\.(gui-)?scripts\]|^\[tool\.poetry\.scripts\]' pyproject.toml 2>/dev/null && app="pyproject.toml scripts"
-[[ -n "$app" ]] || app=$(git ls-files | grep -E '(^|/)index\.html$' | grep -vE '(^|/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)/' | head -1)
-driver=$(git ls-files '.claude/skills/verify-*/SKILL.md' | head -1)
+[[ -n "$app" ]] || app=$(git -c core.quotePath=false ls-files | grep -E '(^|/)index\.html$' | grep -vE '(^|/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)/' | head -1)
+driver=$(git -c core.quotePath=false ls-tree -rl HEAD -- .claude/skills/ 2>/dev/null | awk -F'\t' '$1 !~ / 0$/ && $2 ~ /^\.claude\/skills\/verify-[^\/]+\/SKILL\.md$/ { print $2; exit }')
 if [[ -n "$driver" ]]; then out PASS user-path "$driver"
-elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a tracked .claude/skills/verify-<app>/SKILL.md; judgment call: skip it for a library or if an end-to-end test already starts the real app, else create it with pstack create-verification-skill"
+elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a committed, non-empty .claude/skills/verify-<app>/SKILL.md; judgment call: skip it for a library or if an end-to-end test already starts the real app, else create it with pstack create-verification-skill"
 else out PASS user-path "no app signal (package.json bin/dev/start/serve, pyproject scripts, index.html outside docs, tests and build output)"; fi
 
 # 3. Versions: reproducible installs, a pinned runtime, releases that match the manifest. Root of the repo only.
@@ -90,7 +90,7 @@ pin=(); for f in .nvmrc .node-version .python-version .tool-versions global.json
 grep -q '"engines"' package.json 2>/dev/null && pin+=("package.json engines")
 grep -q 'requires-python' pyproject.toml 2>/dev/null && pin+=("requires-python")
 [[ ${#pin[@]} -gt 0 ]] && out PASS runtime-pin "${pin[*]}" || out WARN runtime-pin "runtime version not pinned"
-ver=""; [[ -f package.json ]] && ver=$(python3 -c 'import json;print(json.load(open("package.json")).get("version",""))' 2>/dev/null)
+ver=""; [[ -f package.json ]] && ver=$(python3 -I -c 'import json;print(json.load(open("package.json")).get("version",""))' 2>/dev/null)
 [[ -z "$ver" && -f pyproject.toml ]] && ver=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml | head -1)
 lasttag=$(git describe --tags --abbrev=0 2>/dev/null)
 if [[ -n "$ver" ]]; then

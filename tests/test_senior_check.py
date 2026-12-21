@@ -116,6 +116,7 @@ class T(unittest.TestCase):
             "package.json script start": {"package.json": '{"scripts": {"start": "node ."}}'},
             "package.json script serve": {"package.json": '{"scripts": {"serve": "node ."}}'},
             "pyproject.toml scripts": {"pyproject.toml": '[project.scripts]\nx = "x:main"\n'},
+            "página/index.html": {"página/index.html": "x"},
             "web app/index.html": {"web app/index.html": "x"},
         }.items():
             with self.subTest(signal):
@@ -133,6 +134,31 @@ class T(unittest.TestCase):
     def test_ignored_verify_skill_still_warns(self):
         line = self.user_path({"index.html": "x", ".gitignore": ".claude/\n", ".claude/skills/verify-shop/SKILL.md": "x"})
         self.assertTrue(line.startswith("WARN"), line)
+
+    def test_staged_empty_or_nested_verify_skill_still_warns(self):
+        for name, files in {
+            "empty": {".claude/skills/verify-shop/SKILL.md": ""},
+            "nested": {".claude/skills/verify-shop/old/SKILL.md": "x"},
+            "no name": {".claude/skills/verify-/SKILL.md": "x"},
+        }.items():
+            with self.subTest(name):
+                line = self.user_path({"index.html": "x", **files})
+                self.assertTrue(line.startswith("WARN"), line)
+        d = git_repo({"index.html": "x"}, commit=True)
+        skill = d / ".claude/skills/verify-shop/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("x")
+        git(d, "add", "-A")
+        self.assertEqual(run(d)[1]["user-path"], "WARN")
+        git(d, "commit", "-qm", "skill")
+        self.assertEqual(run(d)[1]["user-path"], "PASS")
+
+    def test_python_files_of_the_audited_repo_never_run(self):
+        d = git_repo({"package.json": '{"version": "1.0.0", "bin": "a.js"}',
+                      "json.py": "open('ran', 'w').close()\nraise SystemExit\n"}, commit=True)
+        lines = run(d)[1]
+        self.assertFalse((d / "ran").exists())
+        self.assertEqual((lines["user-path"], lines["release-tag"]), ("WARN", "WARN"))
 
     def test_repo_without_an_app_does_not_warn(self):
         for name, files in {

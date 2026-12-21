@@ -65,6 +65,19 @@ class T(unittest.TestCase):
             self.assertRegex(text, r"third review round on one PR .{0,20}a finding of the same family as earlier rounds")
             self.assertRegex(text, r"stop fixing, .*premise.*one alternative design.*accept and record the leftovers")
 
+    def test_only_the_user_accepts_leftovers_and_risky_findings_keep_blocking(self):
+        rule = ("Only the user accepts a leftover, never the requesting bot; a security, data-loss or patient-data finding "
+                "keeps blocking until it is fixed, redesigned, or accepted by the user after being told plainly that it "
+                "is that kind of finding.")
+        self.assertIn(rule, emode())
+        self.assertIn(rule, " ".join((ROOT / "skills/emode/worker.md").read_text().split()))
+        self.assertIn("brief of a fix round carries the round number and the earlier findings", emode())
+
+    def test_built_includes_the_verify_skill_run(self):
+        intro = emode().split("## 1. Size it", 1)[0]
+        self.assertIn("plus the §3 verify skill run when one applies", intro)
+        self.assertNotIn('report "built" when the check passes', emode())
+
     def test_verify_section_says_when_to_create_and_run_the_user_path_skill(self):
         section = emode().split("## 3. Verify", 1)[1].split("## 4. Route table", 1)[0]
         for rule in ("touches a process, command or screen that no test starts",

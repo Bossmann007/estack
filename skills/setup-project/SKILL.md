@@ -43,7 +43,7 @@ Ask two questions up front (one answer each; lead with the recommended default),
 
 ### 1. Global pré-check (repair only if broken)
 
-1. Run `~/Projects/estack/scripts/doctor`: MCP servers, skill links, hook files and ai-memory, one PASS or FAIL line each. A FAIL in one of those: repair with `TOOLS=claude ~/Projects/estack/scripts/sync-all.sh` (merge-safe) and rerun `doctor` to confirm. ai-memory never installed: leave it to step 7 and add `SKIP_AI_MEMORY=1`.
+1. Run `~/Projects/estack/scripts/doctor`: MCP servers, skill links, hook files and ai-memory, one PASS or FAIL line each. A FAIL in one of those: repair with `TOOLS=claude ~/Projects/estack/scripts/sync-all.sh` (merge-safe) and rerun `doctor` to confirm. ai-memory is never installed when all three are absent: the binary (`command -v ai-memory` or `~/Applications/ai-memory/ai-memory`), its line in `claude mcp list`, and its hooks in `~/.claude/settings.json`; then leave it to step 7 and add `SKIP_AI_MEMORY=1`. Any one present with a FAIL is broken: repair it.
 2. Check that `<pstack>` resolves and `~/.claude/rules/pstack-models.md` exists. Plugin missing: tell the user, do not fake an install. Rule missing: the user runs `/setup-pstack`.
 
 Summarize what was OK vs repaired in one short block before continuing.
@@ -54,7 +54,7 @@ Run `~/Projects/estack/scripts/install.sh <repo>`; without that checkout, copy t
 
 1. `AGENTS.md`: if this run created it, check that `grep -c '^## Learned' AGENTS.md` prints 2. Do not invent learned bullets
 2. `PROJECT.md`: verify with `test -s PROJECT.md`
-3. `.claude/state/checkpoint.json`: check it parses with `python3 -m json.tool`, and that `.gitignore` covers it with `git check-ignore`
+3. `.claude/state/checkpoint.json`: check it parses with `python3 -I -m json.tool`, and that `.gitignore` covers it with `git check-ignore`
 
 Check: `git status --short` shows no new (`??`) file beyond the ones above; it may still list changes you did not make.
 
@@ -89,14 +89,18 @@ One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emo
    #!/usr/bin/env bash
    set -euo pipefail
    cd "$(dirname "$0")/.."
-   LINT_TYPECHECK_BUILD
+   LINT_COMMAND
+   TYPECHECK_COMMAND
+   BUILD_COMMAND
    out=$(TEST_COMMAND 2>&1) || { printf '%s\n' "$out"; exit 1; }
    printf '%s\n' "$out"
    grep -qE 'TEST_COUNT' <<<"$out" || { echo "verify: no test passed" >&2; exit 1; }
    ```
 
-   `TEST_COUNT` matches a line the runner prints only when a test passed, copied from its real output, never a total that counts skipped tests: `^[^ ]+ pass [1-9]` for `node --test` (which exits 0 with no test), `\.\.\. ok$` for `unittest -v`.
-3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with the test command pointed at an empty folder it exits non-zero. Restore it and confirm exit 0 again.
+   One command per line, never joined with `&&` or `;`: `set -e` ignores a red command that is not last in an `&&` list. Drop a line the repo has no command for; each test suite gets its own `out=`, `printf` and `grep` lines.
+
+   `TEST_COUNT` matches the runner's own passed-tests line, copied from its real output, never a total that counts skipped tests: `^(ℹ|#) pass [1-9][0-9]*$` for `node --test`, `\.\.\. ok$` for `unittest -v`. Give node the real test files by pattern, such as `node --test 'test/**/*.test.js'`, never the bare command, which counts a helper file in `test/` as a pass. Known limit: node also counts a matched file with no test in it as a pass.
+3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with a deliberate lint error, and again with each suite in turn pointed at an empty folder, it exits non-zero. Undo each change and confirm exit 0 again.
 4. The repo has no test: `scripts/verify` stays red. Say so and offer the first test through `../tdd/SKILL.md`; never drop the `grep` guard to make it pass; confirm it still exits non-zero.
 5. The repo has an app: run `../senior-check/scripts/senior-check.sh <repo>` and check its `user-path` line. On WARN, or when you see an app that it reports as "no app signal" (a Python or Go server, a monorepo, mobile), offer (unless it is a library or an end-to-end test already starts the real process) to create the project-local skill that drives the app the way a user does, by reading `<pstack>/skills/create-verification-skill/SKILL.md` (write it to `.claude/skills/verify-<app>/`, not `.cursor/`).
 

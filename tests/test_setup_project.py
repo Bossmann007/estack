@@ -47,6 +47,7 @@ class T(unittest.TestCase):
         for name, args in {
             "node none": ("printf 'ℹ tests 0\\nℹ pass 0\\n'", node),
             "node skipped": ("printf 'ℹ tests 1\\nℹ pass 0\\nℹ skipped 1\\n'", node),
+            "node skipped with a matching title": ("printf '﹣ parser pass 2 # SKIP\\nℹ pass 0\\n'", node),
             "unittest skipped": (UNITTEST, pattern("unittest -v"), "true", {"test_a.py": skipped}),
         }.items():
             with self.subTest(name):

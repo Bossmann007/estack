@@ -95,14 +95,14 @@ One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emo
    grep -qE 'TEST_COUNT' <<<"$out" || { echo "verify: no test passed" >&2; exit 1; }
    ```
 
-   `TEST_COUNT` matches a line the runner prints only when a test passed, copied from its real output, never a total that counts skipped tests: `pass [1-9]` for `node --test` (which exits 0 with no test), `\.\.\. ok$` for `unittest -v`.
+   `TEST_COUNT` matches a line the runner prints only when a test passed, copied from its real output, never a total that counts skipped tests: `^[^ ]+ pass [1-9]` for `node --test` (which exits 0 with no test), `\.\.\. ok$` for `unittest -v`.
 3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with the test command pointed at an empty folder it exits non-zero. Restore it and confirm exit 0 again.
 4. The repo has no test: `scripts/verify` stays red. Say so and offer the first test through `../tdd/SKILL.md`; never drop the `grep` guard to make it pass; confirm it still exits non-zero.
-5. The repo has an app: run `../senior-check/scripts/senior-check.sh <repo>` and check its `user-path` line. On WARN, or when you see an app that it reports as "no app signal" (a Python or Go server, a monorepo, mobile), offer (unless an end-to-end test already starts the real process) to create the project-local skill that drives the app the way a user does, by reading `<pstack>/skills/create-verification-skill/SKILL.md` (write it to `.claude/skills/verify-<app>/`, not `.cursor/`).
+5. The repo has an app: run `../senior-check/scripts/senior-check.sh <repo>` and check its `user-path` line. On WARN, or when you see an app that it reports as "no app signal" (a Python or Go server, a monorepo, mobile), offer (unless it is a library or an end-to-end test already starts the real process) to create the project-local skill that drives the app the way a user does, by reading `<pstack>/skills/create-verification-skill/SKILL.md` (write it to `.claude/skills/verify-<app>/`, not `.cursor/`).
 
 ### 6. Quality gates offer (depth 2, JS/TS only)
 
-Offer the **measure-only** gates when `grep -l max-lines .eslintrc* eslint.config.*` finds no rule. If yes, follow the kit's `docs/prompts/05-quality-gates-install.md` (copy, adapt paths, measure, **do not autofix**) and confirm the measure command runs. Other stacks: N/A.
+Offer the **measure-only** gates when `git grep -l max-lines -- '.eslintrc*' 'eslint.config.*'` finds no rule. If yes, follow the kit's `docs/prompts/05-quality-gates-install.md` (copy, adapt paths, measure, **do not autofix**) and confirm the measure command runs. Other stacks: N/A.
 
 ### 7. ai-memory companion
 

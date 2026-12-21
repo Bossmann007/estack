@@ -69,7 +69,7 @@ print("package.json bin" if d.get("bin") else "" if library else next((f"package
 [[ -n "$app" ]] || app=$(git ls-files | grep -E '(^|/)index\.html$' | grep -vE '(^|/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)/' | head -1)
 driver=$(git ls-files '.claude/skills/verify-*/SKILL.md' | head -1)
 if [[ -n "$driver" ]]; then out PASS user-path "$driver"
-elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a tracked .claude/skills/verify-<app>/SKILL.md; judgment call: skip it if an end-to-end test already starts the real app, else create it with pstack create-verification-skill"
+elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a tracked .claude/skills/verify-<app>/SKILL.md; judgment call: skip it for a library or if an end-to-end test already starts the real app, else create it with pstack create-verification-skill"
 else out PASS user-path "no app signal (package.json bin/dev/start/serve, pyproject scripts, index.html outside docs, tests and build output)"; fi
 
 # 3. Versions: reproducible installs, a pinned runtime, releases that match the manifest. Root of the repo only.

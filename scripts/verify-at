@@ -15,6 +15,7 @@ Clones <repo-url> at <sha40> into a new temp dir, prepares it and runs its scrip
 step and scripts/verify run under env -i (HOME, a fixed PATH, TMPDIR, LANG, GIT_CONFIG_GLOBAL=/dev/null,
 GIT_TERMINAL_PROMPT=0), stdin from /dev/null, with a 3h timeout each (VERIFY_AT_TIMEOUT may only shorten it,
 for tests). verify-at calls its own helpers by absolute path.
+Only git fetch is retried: 3 attempts in all, never after a timeout. The log keeps each attempt after the head= line.
 A pnpm repo must pin packageManager pnpm@N.N.N+sha<bits>.<hex>; verify-at runs that exact tarball with node
 (bin/pnpm.mjs from pnpm 11, bin/pnpm.cjs before). Run it as an executable: bash -p is required.
 Writes <log-dir>/<sha40>.<UTC stamp>.<pid>.log: first lines sha= and date=, last line rc=N; then <log>.sha256.
@@ -53,7 +54,12 @@ finish() {
   exit "$rc"
 }
 
-fail() { echo "== verify-at: $2" >> "$log"; finish "$1"; }
+keep_attempts() {
+  [ -f "$work/attempts" ] || return 0
+  /bin/cat "$work/attempts" >> "$log" && /bin/rm "$work/attempts"
+}
+
+fail() { keep_attempts; echo "== verify-at: $2" >> "$log"; finish "$1"; }
 
 step() {
   local label=$1 dir=$2; shift 2
@@ -61,6 +67,19 @@ step() {
   (cd "$dir" && exec "${clean[@]}" "$timeout_bin" -k 60 "$limit" "$@") >> "$log" 2>&1 < /dev/null
   local rc=$?
   [ "$rc" -eq 0 ] || fail "$rc" "$label failed (rc=$rc)"
+}
+
+fetch() {
+  local try rc
+  echo "== verify-at: fetch $sha" >> "$log"
+  for try in 1 2 3; do
+    (cd "$repo" && exec "${clean[@]}" "$timeout_bin" -k 60 "$limit" git fetch -q --depth 1 -- "$url" "$sha") >> "$work/attempts" 2>&1 < /dev/null
+    rc=$?
+    echo "== verify-at: fetch attempt $try rc=$rc" >> "$work/attempts"
+    [ "$rc" -ne 0 ] || return 0
+    [ "$try" -lt 3 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || fail "$rc" "fetch $sha failed (rc=$rc)"
+    /bin/sleep 2
+  done
 }
 
 {
@@ -74,10 +93,11 @@ step() {
 echo "verify-at: writing $log"
 
 step "clone" "$work" git init -q "$repo"
-step "fetch $sha" "$repo" git fetch -q --depth 1 -- "$url" "$sha"
+fetch
 step "checkout" "$repo" git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
 head=$("${clean[@]}" /usr/bin/git -C "$repo" rev-parse HEAD)
 echo "head=$head" >> "$log"
+keep_attempts
 [ "$head" = "$sha" ] || fail 65 "HEAD is $head, expected $sha"
 [ -f "$repo/scripts/verify" ] && [ -x "$repo/scripts/verify" ] || fail 66 "scripts/verify missing or not executable"
 

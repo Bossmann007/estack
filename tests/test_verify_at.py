@@ -17,8 +17,8 @@ TOOL = {name: shutil.which(name) for name in ["cat", "cp", "env", "mkdir", "sed"
 PNPM_MARKER = "pnpm from the verified tarball"
 
 
-def run(*args, env=None, input=None):
-    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=env, input=input)
+def run(*args, env=None, input=None, script=SCRIPT):
+    return subprocess.run([str(script), *args], capture_output=True, text=True, env=env, input=input)
 
 
 def patched_script(d, old, new):
@@ -199,6 +199,8 @@ class Refusal(unittest.TestCase):
 
 
 class StubRepo(unittest.TestCase):
+    script = SCRIPT
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -219,11 +221,11 @@ class StubRepo(unittest.TestCase):
         shim(shims / "node", f'echo "node-shim $*"\necho "node-script $({TOOL["cat"]} "$1")"\necho "node-env $({env_names})"\n{TOOL["cat"]}\n')
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "HOME": str(home)}
 
-    def git_shim(self, extra=""):
-        shim(self.shims / "git", f'echo "git-args $*" >&2\n{extra}args=(); for a in "$@"; do case $a in {BASE}*) a="file://{self.tmp.name}/${{a#{BASE}}}"; a="${{a%.git}}";; esac; args+=("$a"); done\nexec {shutil.which("git")} "${{args[@]}}"\n')
+    def git_shim(self, extra="", quiet=False):
+        shim(self.shims / "git", ("" if quiet else 'echo "git-args $*" >&2\n') + f'{extra}args=(); for a in "$@"; do case $a in {BASE}*) a="file://{self.tmp.name}/${{a#{BASE}}}"; a="${{a%.git}}";; esac; args+=("$a"); done\nexec {shutil.which("git")} "${{args[@]}}"\n')
 
     def verify_at(self, sha, extra_env=None, input=None):
-        r = run(self.url, sha, str(self.logdir), env={**self.env, **(extra_env or {})}, input=input)
+        r = run(self.url, sha, str(self.logdir), env={**self.env, **(extra_env or {})}, input=input, script=self.script)
         logs = sorted(self.logdir.glob(f"{sha}.*.log"))
         self.assertEqual(len(logs), 1, (r.stdout, r.stderr))
         return r, logs[0]
@@ -489,10 +491,55 @@ class StubRepo(unittest.TestCase):
     def test_unknown_sha_fails_in_fetch_with_a_log(self):
         commit(self.repo, "exit 0\n")
         missing = "0123456789abcdef0123456789abcdef01234567"
+        self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
         r, log = self.verify_at(missing)
         self.assertNotEqual(r.returncode, 0)
         lines = self.assert_log(r, log, missing, r.returncode)
         self.assertTrue(any(re.match(r"^== verify-at: fetch .* failed", l) for l in lines))
+
+    def flaky_fetch(self, failures, rc=128):
+        count = Path(self.tmp.name) / "fetches"
+        self.git_shim(f'if [ "$1" = fetch ]; then echo x >> {count}; n=$(/usr/bin/wc -l < {count}); '
+                      f'[ $n -gt {failures} ] || {{ echo "HTTP2 error $((n))" >&2; exit {rc}; }}; fi\n', quiet=True)
+        self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
+        return lambda: len(count.read_text().split())
+
+    def test_fetch_that_fails_twice_is_retried_and_keeps_the_header(self):
+        sha = commit(self.repo, "echo fine\n")
+        fetches = self.flaky_fetch(2)
+        r, log = self.verify_at(sha)
+        lines = self.assert_log(r, log, sha, 0)
+        self.assertEqual(fetches(), 3)
+        self.assertEqual(lines[11:15], ["== verify-at: clone", f"== verify-at: fetch {sha}", "== verify-at: checkout", f"head={sha}"])
+        self.assertEqual(lines[15:20], ["HTTP2 error 1", "== verify-at: fetch attempt 1 rc=128", "HTTP2 error 2",
+                                        "== verify-at: fetch attempt 2 rc=128", "== verify-at: fetch attempt 3 rc=0"])
+        self.assertTrue(log.read_text().endswith("fine\n\nrc=0\n"))
+
+    def test_fetch_that_always_fails_stops_after_three_attempts(self):
+        sha = commit(self.repo, "echo ran\n")
+        fetches = self.flaky_fetch(99)
+        r, log = self.verify_at(sha)
+        lines = self.assert_log(r, log, sha, 128)
+        self.assertEqual(fetches(), 3)
+        for n in (1, 2, 3):
+            self.assertIn(f"HTTP2 error {n}", lines)
+            self.assertIn(f"== verify-at: fetch attempt {n} rc=128", lines)
+        self.assertEqual(lines[-3:], [f"== verify-at: fetch {sha} failed (rc=128)", "", "rc=128"])
+        self.assertNotIn("ran", lines)
+
+    def test_timed_out_fetch_is_not_retried(self):
+        sha = commit(self.repo, "echo ran\n")
+        fetches = self.flaky_fetch(99, rc=124)
+        r, log = self.verify_at(sha)
+        self.assert_log(r, log, sha, 124)
+        self.assertEqual(fetches(), 1)
+
+    def test_failing_verify_runs_once(self):
+        runs = Path(self.tmp.name) / "runs"
+        sha = commit(self.repo, f"echo x >> {runs}\nexit 1\n")
+        r, log = self.verify_at(sha)
+        self.assert_log(r, log, sha, 1)
+        self.assertEqual(runs.read_text(), "x\n")
 
     def test_each_run_writes_a_new_log(self):
         sha = commit(self.repo, "exit 0\n")

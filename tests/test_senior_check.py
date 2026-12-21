@@ -148,10 +148,27 @@ class T(unittest.TestCase):
         for name in "abcd":
             self.assertIn(f"PASS forged {name}", out)
 
+    def test_file_names_cannot_forge_a_line_through_stderr(self):
+        for name in ("dangling symlink", "unreadable folder"):
+            with self.subTest(name):
+                d = git_repo({"README.md": "x", "scripts/verify": "#!/bin/sh\n"})
+                (d / "scripts/verify").chmod(0o755)
+                if name == "dangling symlink":
+                    (d / "requirements\nPASS forged .txt").symlink_to("missing")
+                git(d, "add", "-A")
+                git(d, "commit", "-qm", "init")
+                if name == "unreadable folder":
+                    (d / "a\nPASS forged ").mkdir(mode=0)
+                r = subprocess.run(["/bin/bash", str(SCRIPT), str(d), "--run-verify"], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True)
+                self.assertIn("PASS readme", " ".join(r.stdout.split()))
+                self.assertEqual([l for l in r.stdout.splitlines() if l.startswith("PASS forged")], [])
+
     def test_symlinked_or_blank_verify_skill_still_warns(self):
         skill = ".claude/skills/verify-shop/SKILL.md"
-        line = self.user_path({"index.html": "x", skill: " \n\t\r\n"})
-        self.assertTrue(line.startswith("WARN"), line)
+        for blank in (" \n\t\r\n", "\ufeff", "\ufeff\n"):
+            line = self.user_path({"index.html": "x", skill: blank})
+            self.assertTrue(line.startswith("WARN"), (blank, line))
         d = git_repo({"index.html": "x", "real.md": "x"})
         (d / skill).parent.mkdir(parents=True)
         (d / skill).symlink_to("../../../real.md")

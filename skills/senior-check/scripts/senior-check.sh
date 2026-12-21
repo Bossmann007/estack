@@ -22,7 +22,7 @@ branch=$(git branch --show-current 2>/dev/null)
 has_origin=0; git rev-parse -q --verify "origin/$def" >/dev/null && has_origin=1
 
 # 1. Git hygiene first, before anything (verify included) can touch the tree.
-before=$(git status --porcelain)
+before=$(git status --porcelain 2>/dev/null)
 dirty=$(printf '%s' "$before" | grep -c .)
 [[ "$dirty" -eq 0 ]] && out PASS worktree "clean" || out WARN worktree "$dirty uncommitted paths on branch ${branch:-detached}"
 if unpushed=$(git rev-list --count '@{u}..HEAD' 2>/dev/null); then :
@@ -55,7 +55,7 @@ if [[ -x scripts/verify ]]; then
     if log=$(mktemp "${TMPDIR:-/tmp}/senior-check.XXXXXX"); then
       scripts/verify >"$log" 2>&1; rc=$?
       [[ $rc -eq 0 ]] && out PASS verify "scripts/verify exit 0" || out FAIL verify "scripts/verify exit $rc (log: $log)"
-      [[ "$(git status --porcelain)" == "$before" ]] || out WARN verify-clean "scripts/verify left changed or untracked files (git status)"
+      [[ "$(git status --porcelain 2>/dev/null)" == "$before" ]] || out WARN verify-clean "scripts/verify left changed or untracked files (git status)"
     else out FAIL verify "could not create a log file; verify not run"; fi
   else out PASS verify "scripts/verify exists (pass --run-verify to run it)"; fi
 else out FAIL verify "no executable scripts/verify"; fi
@@ -67,7 +67,7 @@ library = d.get("private") is not True and any(k in d for k in ("exports", "modu
 print("package.json bin" if d.get("bin") else "" if library else next((f"package.json script {k}" for k in ("dev", "start", "serve") if s.get(k)), ""))' 2>/dev/null)
 [[ -z "$app" ]] && grep -qE '^\[project\.(gui-)?scripts\]|^\[tool\.poetry\.scripts\]' pyproject.toml 2>/dev/null && app="pyproject.toml scripts"
 [[ -n "$app" ]] || app=$(git -c core.quotePath=false ls-files | grep -E '(^|/)index\.html$' | grep -vE '(^|/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)/' | head -1)
-driver=$(git -c core.quotePath=false grep -lE --no-color '[^[:space:]]' HEAD -- ':(glob).claude/skills/verify-?*/SKILL.md' 2>/dev/null | sed -n '1s/^HEAD://p')
+driver=$(LC_ALL=C git -c core.quotePath=false grep -lE --no-color '[[:graph:]]' HEAD -- ':(glob).claude/skills/verify-?*/SKILL.md' 2>/dev/null | sed -n '1s/^HEAD://p')
 if [[ -n "$driver" ]]; then out PASS user-path "$driver"
 elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a committed, regular, non-blank .claude/skills/verify-<app>/SKILL.md; judgment call: skip it for a library or if an end-to-end test already starts the real app, else create it with pstack create-verification-skill"
 else out PASS user-path "no app signal (package.json bin/dev/start/serve, pyproject scripts, index.html outside docs, tests and build output)"; fi
@@ -79,7 +79,7 @@ manifest=(); lockreq=()
 for f in Cargo.toml go.mod requirements*.txt; do [[ -f $f ]] && manifest+=("$f"); done
 have=(); for f in package-lock.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb uv.lock poetry.lock Cargo.lock go.sum packages.lock.json; do tracked "$f" && have+=("$f"); done
 for f in requirements*.txt; do
-  tracked "$f" && ! grep -vE '^\s*(#|$|-)' "$f" | grep -qv '==' && have+=("$f (all pinned)")
+  tracked "$f" && ! grep -vE '^\s*(#|$|-)' "$f" 2>/dev/null | grep -qv '==' && have+=("$f (all pinned)")
 done
 csproj=(*.csproj)
 if [[ ${#manifest[@]} -eq 0 && ${#csproj[@]} -eq 0 ]]; then out PASS lockfile "no dependency manifest at the root"

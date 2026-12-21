@@ -61,6 +61,16 @@ class T(unittest.TestCase):
                 code, out = self.verify((f"printf '{line}\\n'", pattern(runner.split(",")[0])))
                 self.assertEqual(code, 0, out)
 
+    def test_suite_that_checks_plain_output_is_green_when_the_caller_forces_color(self):
+        child = "import os; print('red' if os.getenv('FORCE_COLOR') or os.getenv('CLICOLOR_FORCE') else 'plain')"
+        body = ("import subprocess, sys; "
+                f"self.assertEqual(subprocess.check_output([sys.executable, '-c', {child!r}], text=True), 'plain\\n')")
+        for name in ("FORCE_COLOR", "CLICOLOR_FORCE"):
+            with self.subTest(name):
+                code, out = self.verify((UNITTEST, pattern("unittest -v")), files={"tests/test_a.py": suite_test(body)},
+                                        env={name: "1"})
+                self.assertEqual(code, 0, out)
+
     def test_real_runner_with_forced_color_is_green(self):
         color = {"FORCE_COLOR": "1", "PYTHON_COLORS": "1"}
         for command, runner, files in (

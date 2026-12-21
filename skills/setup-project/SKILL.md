@@ -13,8 +13,7 @@ disable-model-invocation: true
 
 One coherent per-repo setup on top of the global Claude Code environment. Compose existing skills and templates; do not rewrite them inline.
 
-Canonical kit root: `~/Projects/estack` (the git checkout itself, no symlink).
-If missing, resolve from the plugin/repo path that contains `templates/AGENTS.md.template`.
+Canonical kit root: `~/Projects/estack` (the git checkout itself, no symlink). If missing, resolve from the plugin/repo path that contains `templates/AGENTS.md.template`.
 
 Read `references/layers.md` before writing files so global vs per-repo stays clear.
 `<pstack>` is the `installPath` of `pstack@cursor-plugins` in `~/.claude/plugins/installed_plugins.json`.
@@ -89,6 +88,7 @@ One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emo
    #!/usr/bin/env bash
    set -euo pipefail
    cd "$(dirname "$0")/.."
+   unset FORCE_COLOR CLICOLOR_FORCE
    LINT_COMMAND
    TYPECHECK_COMMAND
    BUILD_COMMAND
@@ -98,7 +98,7 @@ One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emo
    grep -qE 'TEST_COUNT' <<<"$out" || { echo "verify: no test passed" >&2; exit 1; }
    ```
 
-   One command per line, never joined with `&&` or `;`: `set -e` ignores a red command that is not last in an `&&` list. Keep the `sed`: color codes break the count match. Drop a line the repo has no command for; each test suite gets its own block, from `out=` to `grep`.
+   One command per line, never joined with `&&` or `;`: `set -e` ignores a red command that is not last in an `&&` list. Keep the `unset` (forced color breaks tests that check plain output) and the `sed` (color codes break the count match). Drop a line the repo has no command for; each test suite gets its own block, from `out=` to `grep`.
 
    `TEST_COUNT` matches the runner's own passed-tests line, copied from its real output, never a total that counts skipped tests: `^(ℹ|#) pass [1-9][0-9]*$` for `node --test`, `\.\.\. ok$` for `unittest -v`. Give node the real test files by pattern, such as `node --test 'test/**/*.test.js'`, never the bare command, which counts a helper file in `test/` as a pass. Known limit: node also counts a matched file with no test in it as a pass.
 3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with a deliberate lint error, then with each suite in turn pointed at an empty folder, then with all tests of each suite in turn marked as skipped (never filtered out of the run or the output), it exits non-zero. Undo each change and confirm exit 0 again.

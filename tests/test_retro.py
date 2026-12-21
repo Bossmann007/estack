@@ -15,6 +15,12 @@ class T(unittest.TestCase):
         self.assertIn("tool: Read", case)
         self.assertRegex(step, re.search(r"input_match: '([^']+)'", case).group(1))
 
+    def test_evidence_never_quotes_a_secret_or_patient_data(self):
+        skill = (ROOT / "skills/retro/SKILL.md").read_text()
+        step = next(line for line in skill.splitlines() if line.startswith("3. "))
+        self.assertIn("Never quote a secret or patient data as evidence: cite where it is and what kind it is, without the "
+                      "value, and say that a secret must be rotated.", step)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `emode` `worker.md`: no kickoff can lift the `/security-review` rule or the halt before a deploy, a data deletion or a force-push, unless it quotes the operator's approval of that exact action; an accepted leftover is tied to one PR, sha, finding and message id, confirmed by the reviewer and listed in the PR body.
 - `setup-project`: the `scripts/verify` shape strips color codes before it counts passed tests, each suite is proved red with all its tests marked as skipped, and the skill asks before it runs the code of a repo that is not the user's own.
 - `senior-check` strips control characters from everything it prints, so a file name or a `package.json` version cannot forge a PASS line, and a symlinked or blank `verify-<app>/SKILL.md` no longer passes `user-path`.
+- `retro` never quotes a secret or patient data as evidence: it cites the place and the kind.
 
 ### Removed
 

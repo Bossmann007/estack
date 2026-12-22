@@ -107,9 +107,13 @@ class T(unittest.TestCase):
                       "outside the run; with no user present, report `Status: blocked`.", worker())
 
     def test_acceptance_is_tied_to_one_finding_and_confirmed_by_the_reviewer(self):
-        self.assertIn("An acceptance names the PR, sha, finding and message id (when the channel has one), and covers nothing else; the reviewer, not "
-                      "the author, says which kind of finding it is and confirms on the new head; accepted leftovers go in "
-                      "the PR body.", worker())
+        self.assertIn("An acceptance names the PR, sha, finding and message id (when the channel has one), and covers nothing else: "
+                      "after a push it ends until the reviewer confirms it on the new head. The reviewer, not the author, says "
+                      "which kind of finding it is; accepted leftovers go in the PR body.", worker())
+
+    def test_changelog_does_not_release_the_security_review(self):
+        self.assertIn("no kickoff can lift the `/security-review` rule; nor the halt before a deploy, a data deletion or a "
+                      "force-push, unless it quotes", (ROOT / "CHANGELOG.md").read_text())
 
     def test_built_includes_the_verify_skill_run(self):
         intro = emode().split("## 1. Size it", 1)[0]

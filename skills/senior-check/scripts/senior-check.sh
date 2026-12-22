@@ -5,6 +5,7 @@
 # Usage: senior-check.sh <repo-dir> [--run-verify]
 set -uo pipefail
 shopt -s nullglob
+clean() { LC_ALL=C tr -d '\000-\011\013-\037\177' | LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]/?/g' -e $'s/\xe2\x80[\xa8\xa9]/?/g'; }
 audit() {
 usage() { echo "usage: senior-check.sh <git-repo-dir> [--run-verify]" >&2; exit 2; }
 [[ $# -ge 1 && $# -le 2 ]] || usage
@@ -14,7 +15,7 @@ if [[ $# -eq 2 ]]; then [[ "$2" == --run-verify ]] && run_verify=1 || usage; fi
 top=$(git -C "$repo" rev-parse --show-toplevel) || usage
 cd "$top" || usage
 fails=0
-out() { printf '%-4s %-22s %s\n' "$1" "$2" "${3//[[:cntrl:]]/}"; [[ "$1" == FAIL ]] && fails=$((fails+1)); return 0; }
+out() { printf '%-4s %-22s %s\n' "$1" "$2" "$(printf '%s' "$3" | LC_ALL=C tr -d '\n' | clean)"; [[ "$1" == FAIL ]] && fails=$((fails+1)); return 0; }
 tracked() { [[ -n "$(git --literal-pathspecs ls-files -- "$1")" ]]; }
 listed() { [[ -f "$1" || -L "$1" ]]; }
 
@@ -134,5 +135,5 @@ echo "---"; echo "$fails FAIL"
 }
 
 { errors=$(audit "$@" 2>&1 >&3 3>&-); rc=$?; } 3>&1
-[[ -z "$errors" ]] || printf '%s\n' "$errors" | LC_ALL=C tr -d '\000-\011\013-\037\177' | LC_ALL=C sed 's/^/stderr: /' >&2
+[[ -z "$errors" ]] || printf '%s\n' "$errors" | clean | LC_ALL=C sed 's/^/stderr: /' >&2
 exit "$rc"

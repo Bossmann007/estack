@@ -223,6 +223,33 @@ class T(unittest.TestCase):
                 self.assertIn(b"spec-approved", r.stdout)
                 self.assertNotRegex(r.stdout, rb"[\x00-\x09\x0b-\x1f\x7f]")
 
+    def test_unicode_line_breaks_never_reach_the_output(self):
+        breaks = ("\u0085", "\u2028", "\u2029")
+        forged = "".join(b + "PASS forged" for b in breaks) + "\u0085"
+        nested = b"\xc2\xc2\x85\x85PASS nested".decode("utf-8", "surrogateescape")
+        d = git_repo({"README.md": "x", "package.json": json.dumps({"version": "1.0" + forged}),
+                      "p\u00e1gina" + forged + "/index.html": "x", "SPEC.md": "Approved: x" + forged,
+                      ".github/workflows/\u00e7\u00e3o" + forged + ".yml": "x"}, commit=True)
+        git(d, "config", "log.date", "bad" + forged)
+        with open(d / "SPEC.md", "wb") as f:
+            f.write(b"Approved: " + os.fsencode(nested) + b"\n")
+        with_remote(d)
+        for env in ({"LC_ALL": "C"}, {"LC_ALL": "en_US.UTF-8"}, {"LC_ALL": "", "LANG": "", "LC_CTYPE": ""}):
+            with self.subTest(env):
+                r = subprocess.run(["/bin/bash", str(SCRIPT), str(d)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   env={**os.environ, **env})
+                self.assertGreaterEqual(r.stdout.count(b"PASS forged"), 9)
+                for b in breaks:
+                    self.assertNotIn(b.encode(), r.stdout)
+                self.assertIn("\u00e7\u00e3o".encode(), r.stdout)
+
+    def test_repo_folder_that_ends_in_a_newline_cannot_forge_a_line(self):
+        d = git_repo({"README.md": "x"}, commit=True).rename(Path(tempfile.mkdtemp()) / "x\nPASS forged\n")
+        code, lines = self.output(d)
+        self.assertEqual(code, 2)
+        self.assertEqual([l for l in lines if not l.startswith("stderr: ")], [])
+        self.assertTrue(any("PASS forged" in l for l in lines), lines)
+
     def test_failed_rev_list_is_never_pushed(self):
         d = with_remote(git_repo({"README.md": "x"}, commit=True))
         git(d, "checkout", "-q", "--orphan", "new")

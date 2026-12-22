@@ -80,10 +80,10 @@ step() {
 }
 
 fetch() {
-  local try rc
+  local dir=$1 url=$2 sha=$3 try rc
   echo "== verify-at: fetch $sha" >> "$log"
   for try in 1 2 3; do
-    (cd "$repo" && exec "${clean[@]}" "$timeout_bin" -k 60 "$limit" git fetch -q --depth 1 -- "$url" "$sha") >> "$work/attempts" 2>&1 < /dev/null
+    (cd "$dir" && exec "${clean[@]}" "$timeout_bin" -k 60 "$limit" git fetch -q --depth 1 -- "$url" "$sha") >> "$work/attempts" 2>&1 < /dev/null
     rc=$?
     echo "== verify-at: fetch attempt $try rc=$rc" >> "$work/attempts"
     [ "$rc" -ne 0 ] || return 0
@@ -103,7 +103,7 @@ fetch() {
 echo "verify-at: writing $log"
 
 step "clone" "$work" git init -q "$repo"
-fetch
+fetch "$repo" "$url" "$sha"
 step "checkout" "$repo" git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
 head=$("${clean[@]}" /usr/bin/git -C "$repo" rev-parse HEAD)
 echo "head=$head" >> "$log"
@@ -147,13 +147,18 @@ if [ -f "$repo/one-docs/Cargo.lock" ]; then
 fi
 
 if [ -f "$repo/scripts/gate/fetch_pinned.py" ]; then # bots: its gate tests run a git-ignored copy of Dippy
-  dippy=2edad4a48d616a191c83417552ddc60eb79b526a
-  /usr/bin/grep -q "ldayton/Dippy .*@${dippy:0:12}" "$repo/scripts/gate/README.md" || fail 66 "scripts/gate/README.md does not name the Dippy commit that verify-at fetches (${dippy:0:12})"
-  vendor=$repo/scripts/gate/vendor/Dippy
-  step "Dippy init" "$work" git init -q "$vendor"
-  step "Dippy fetch $dippy" "$vendor" git fetch -q --depth 1 -- https://github.com/ldayton/Dippy.git "$dippy"
-  step "Dippy checkout" "$vendor" git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
-  have=$("${clean[@]}" /usr/bin/git -C "$vendor" rev-parse HEAD)
+  gate=$repo/scripts/gate
+  [ "$(cd -P "$gate" && pwd -P)" = "$(cd -P "$repo" && pwd -P)/scripts/gate" ] && [ ! -e "$gate/vendor" ] && [ ! -L "$gate/vendor" ] ||
+    fail 66 "scripts/gate must be a real folder and scripts/gate/vendor must not be in the commit"
+  dippy=2edad4a48d616a191c83417552ddc60eb79b526a # the commit of the live gate; when bots changes it, change it here first
+  pins=
+  [ ! -f "$gate/README.md" ] || pins=$(/usr/bin/grep -o "ldayton/Dippy [^@]*@[0-9a-f]*" "$gate/README.md" | /usr/bin/sed 's/.*@//' | /usr/bin/sort -u)
+  [ "$pins" = "${dippy:0:12}" ] || fail 66 "scripts/gate/README.md must name one Dippy commit, the one that verify-at fetches (${dippy:0:12})"
+  step "Dippy init" "$work" git init -q "$gate/vendor/Dippy"
+  fetch "$gate/vendor/Dippy" https://github.com/ldayton/Dippy.git "$dippy"
+  keep_attempts
+  step "Dippy checkout" "$gate/vendor/Dippy" git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+  have=$("${clean[@]}" /usr/bin/git -C "$gate/vendor/Dippy" rev-parse HEAD)
   [ "$have" = "$dippy" ] || fail 65 "Dippy HEAD is $have, expected $dippy"
 fi
 

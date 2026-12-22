@@ -346,7 +346,7 @@ class StubRepo(unittest.TestCase):
         gate = self.repo / "scripts/gate"
         gate.mkdir(parents=True)
         (gate / "fetch_pinned.py").write_text("raise SystemExit('never run')\n")
-        (gate / "README.md").write_text(f"- `vendor/Dippy`: ldayton/Dippy 0.2.7 @{readme_pin or pin[:12]} (MIT)\n")
+        (gate / "README.md").write_text(f"- `vendor/Dippy`: ldayton/Dippy 0.2.7 @{readme_pin(pin[:12]) if readme_pin else pin[:12]} (MIT)\n")
         return pin, commit(self.repo, 'echo "hook $(cat scripts/gate/vendor/Dippy/hook)"\n')
 
     def test_bots_gate_gets_the_pinned_dippy(self):
@@ -354,12 +354,56 @@ class StubRepo(unittest.TestCase):
         r, log = self.verify_at(sha)
         self.assertIn("hook pinned", self.assert_log(r, log, sha, 0))
 
-    def test_bots_that_pin_another_dippy_exits_66(self):
-        _, sha = self.gate_repo(readme_pin="0" * 12)
+    def test_bots_that_pin_another_dippy_or_two_exits_66(self):
+        for other in [lambda pin: "0" * 12, lambda pin: pin + "0" * 12, lambda pin: f"{pin} (old), ldayton/Dippy 0.3 @{'0' * 12}"]:
+            self.setUp()
+            _, sha = self.gate_repo(readme_pin=other)
+            r, log = self.verify_at(sha)
+            lines = self.assert_log(r, log, sha, 66)
+            self.assertNotIn("hook pinned", lines)
+            self.assertIn("must name one Dippy commit", log.read_text())
+
+    def test_bots_that_commit_the_vendor_or_link_the_gate_exit_66_and_write_nothing_outside(self):
+        for case in ["linked vendor", "vendor linked to a missing folder", "linked vendor/Dippy", "extra file", "linked gate", "README is a fifo"]:
+            with self.subTest(case):
+                self.setUp()
+                self.gate_repo()
+                gate, outside = self.repo / "scripts/gate", Path(self.tmp.name) / "outside"
+                outside.mkdir()
+                if case == "linked vendor":
+                    (gate / "vendor").symlink_to(outside)
+                elif case == "vendor linked to a missing folder":
+                    (gate / "vendor").symlink_to(outside / "missing")
+                elif case == "linked vendor/Dippy":
+                    (gate / "vendor").mkdir()
+                    (gate / "vendor/Dippy").symlink_to(outside)
+                elif case == "extra file":
+                    (gate / "vendor/Dippy/src").mkdir(parents=True)
+                    (gate / "vendor/Dippy/src/extra.py").write_text("x = 1\n")
+                elif case == "linked gate":
+                    for name in ["fetch_pinned.py", "README.md"]:
+                        shutil.move(gate / name, outside / name)
+                    gate.rmdir()
+                    gate.symlink_to(outside)
+                else:
+                    os.mkfifo(outside / "fifo")
+                    (gate / "README.md").unlink()
+                    (gate / "README.md").symlink_to(outside / "fifo")
+                before = sorted(p.name for p in outside.iterdir())
+                sha = commit(self.repo, "echo ran\n")
+                r, log = self.verify_at(sha)
+                self.assertNotIn("ran", self.assert_log(r, log, sha, 66))
+                self.assertEqual(sorted(p.name for p in outside.iterdir()), before)
+
+    def test_the_dippy_fetch_is_retried(self):
+        pin, sha = self.gate_repo()
+        tried = Path(self.tmp.name) / "tried"
+        self.git_shim(f'set -- "${{@/#https:\\/\\/github.com\\/ldayton\\/Dippy.git/file://{self.tmp.name}/dippy}}"\n'
+                      f'if [ "$1" = fetch ] && [ "${{@: -1}}" = {pin} ] && [ ! -e {tried} ]; then {TOOL["touch"]} {tried}; exit 128; fi\n')
         r, log = self.verify_at(sha)
-        lines = self.assert_log(r, log, sha, 66)
-        self.assertNotIn("hook pinned", lines)
-        self.assertIn("does not name the Dippy commit", log.read_text())
+        lines = self.assert_log(r, log, sha, 0)
+        self.assertIn("hook pinned", lines)
+        self.assertEqual([l for l in lines if "fetch attempt" in l][-2:], ["== verify-at: fetch attempt 1 rc=128", "== verify-at: fetch attempt 2 rc=0"])
 
     def test_another_dippy_commit_than_the_pin_exits_65(self):
         pin, sha = self.gate_repo()

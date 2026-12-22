@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- `verify-at` can now verify the `bots` repo: it fetches the Dippy commit that `scripts/gate/README.md` there names (pinned by full sha, checked after checkout) into the git-ignored `vendor/`, so the gate tests that need it run instead of failing as skipped. A repo that names another commit exits 66.
+- `verify-at` can now verify the `bots` repo: it fetches the Dippy commit that `scripts/gate/README.md` there names (pinned by full sha, checked after checkout) into the git-ignored `vendor/`, so the gate tests that need it run instead of failing as skipped. It is the commit of the live gate. A head that names another commit or a second one, commits `scripts/gate/vendor` or links `scripts/gate` exits 66.
 - `senior-check` prints a `user-path` line: WARN when a repo with an app has no committed, non-empty `.claude/skills/verify-<app>/SKILL.md`, PASS with the path when it has one, PASS "no app signal" otherwise. `emode` §3 says when to create that skill (pstack `create-verification-skill`), when it is not worth it, and when to run it.
 - `emode` §6 and `worker.md`: a third review round on one PR with a finding of the same family stops the fixing; the shared premise is tested and the requester gets one alternative design or the option to accept the leftovers, which only the user can take and no kickoff can lift.
 - `setup-project` is Claude Code first and 63 lines shorter: every setup leaves an executable `scripts/verify` that fails when no test passed, and offers the project-local verify skill when the repo has an app. The cursor-team-kit, Cursor plugin path, transcript and cloud steps are gone.

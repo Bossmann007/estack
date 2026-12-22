@@ -45,7 +45,7 @@ def lint_text(text):
 
 
 def run(root, *args):
-    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args], capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), "--root", str(root), *args], capture_output=True, text=True)
 
 
 class Checks(unittest.TestCase):

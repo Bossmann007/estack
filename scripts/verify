@@ -2,24 +2,28 @@
 # One command, exit 0 = this repo is healthy. Used by /goal.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-MIN_TESTS=500
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+MIN_TESTS=600
+unset FORCE_COLOR
+export NO_COLOR=1
+work=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")
+log=$work/log
+trap 'rm -rf "$work"' EXIT
 
 run_counted() {
   local floor=$1
   shift
   "$@" 2>&1 | tee "$log"
-  local ran
+  local ran skipped
   ran=$(sed -nE 's/^Ran ([0-9]+) tests? in .*/\1/p' "$log" | tail -n 1)
-  if [ -z "$ran" ] || [ "$ran" -lt "$floor" ] || ! tail -n 1 "$log" | grep -Eq '^OK( \(.*\))?$'; then
-    echo "verify: '$*' did not report 'Ran N tests' with N >= $floor and OK" >&2
+  skipped=$(tail -n 1 "$log" | sed -nE 's/^OK \(.*skipped=([0-9]+).*/\1/p')
+  if [ -z "$ran" ] || [ "$ran" -lt "$floor" ] || [ "$ran" -le "${skipped:-0}" ] || ! tail -n 1 "$log" | grep -Eq '^OK( \(.*\))?$'; then
+    echo "verify: '$*' did not report 'Ran N tests' with N >= $floor, one not skipped, and OK" >&2
     exit 1
   fi
 }
 
 gate_test() {
-  python3 -I - "$1" $gate_modules <<'PY'
+  python3 -I -u -X "pycache_prefix=$work/pyc" - "$1" $gate_modules <<'PY'
 import importlib.abc, importlib.util, os, runpy, sys
 
 allowed = {os.path.basename(p)[:-3]: os.path.abspath(p) for p in sys.argv[2:]}
@@ -58,6 +62,6 @@ scripts/secret-scan.sh --all
 for t in $gate_tests; do
   run_counted 1 gate_test "$t"
 done
-run_counted "$MIN_TESTS" python3 -I -m unittest discover -s tests
+run_counted "$MIN_TESTS" python3 -I -u -X "pycache_prefix=$work/pyc-discover" -m unittest discover -s tests
 # Config lint (errors fail, warnings print). Skipped when agnix is not installed.
 if command -v agnix >/dev/null; then agnix . | tail -3; else echo "agnix not installed; skipped config lint"; fi

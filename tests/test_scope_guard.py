@@ -26,6 +26,18 @@ FAKE_PASS = 'import os\nprint("Ran 5 tests in 0.1s\\n\\nOK", flush=True)\nos._ex
 CODE_SUFFIXES = (".py", ".sh", ".ps1", ".js", ".cjs", ".mjs", ".ts")
 
 
+def names_file(text, modules, p):
+    def has(pattern, before=r"\w.-"):
+        return re.search(rf"(?<![{before}]){pattern}(?![\w-])", text)
+
+    if p.parts[0] == "scripts" and p.suffix not in CODE_SUFFIXES and (p.suffix or "-" not in p.name):
+        return has(r"\W+(?:joinpath\W+)?".join(map(re.escape, p.parts)))
+    if p.parts[0] != "scripts" and not all(has(re.escape(folder), r"\w-") for folder in p.parts[:-1]):
+        return False
+    dotted = "." + ".".join(p.with_suffix("").parts)
+    return has(re.escape(p.name)) or (p.suffix == ".py" and any(dotted.endswith(f".{m}") for m in modules))
+
+
 def gate_gaps(root, gates):
     found = []
     for top, dirs, names in os.walk(root):
@@ -52,10 +64,7 @@ def gate_gaps(root, gates):
             elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
                 modules |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
         modules = {m.removeprefix("tests.") for m in modules} | {m.split(".")[0] for m in modules}
-        modules |= {m.rsplit(".", 1)[-1] for m in modules}
-        named[name] = {rel for rel, p in candidates.items()
-                       if re.search(rf"(?<![\w.-]){re.escape(p.name)}(?![\w-])", text)
-                       or (p.suffix == ".py" and p.stem in modules)}
+        named[name] = {rel for rel, p in candidates.items() if names_file(text, modules, p)}
         gaps += [f"{name} names {rel}" for rel in sorted(named[name]) if rel not in gates]
         for module in sorted(modules):
             helper = f"tests/{module}.py"
@@ -319,6 +328,29 @@ class ScopeGuard(unittest.TestCase):
                     self.contract.write_text(text.format(form))
                     self.needs_space()
 
+    def test_a_diff_that_only_deletes_bytecode_passes_and_any_other_change_to_it_does_not(self):
+        self.contract.write_text("OWNS: src/**, lib/**\nMUST NOT TOUCH: src/locked/\n")
+        self.git("checkout", "-q", "main")
+        self.write({"src/__pycache__/a.pyc": "a\n", "src/b.pyc": "b\n", "src/locked/c.pyc": "c\n", "docs/d.pyc": "d\n"})
+        base = self.commit("tracked bytecode")
+        changes = {
+            "delete": (lambda: self.git("rm", "-q", "src/b.pyc", "src/__pycache__/a.pyc"), None),
+            "add": (lambda: self.write({"src/new.pyc": "n\n"}), "src/new.pyc: Python bytecode"),
+            "change": (lambda: self.write({"src/b.pyc": "b2\n"}), "src/b.pyc: Python bytecode"),
+            "move": (lambda: (self.write({"lib/x.py": "x\n"}), self.git("mv", "src/b.pyc", "lib/b.pyc")), "lib/b.pyc: Python bytecode"),
+            "delete outside OWNS": (lambda: self.git("rm", "-q", "docs/d.pyc"), "docs/d.pyc: outside OWNS"),
+            "delete in MUST NOT TOUCH": (lambda: self.git("rm", "-q", "src/locked/c.pyc"), "src/locked/c.pyc: in MUST NOT TOUCH")}
+        for name, (change, refusal) in changes.items():
+            with self.subTest(name):
+                self.git("checkout", "-q", "--detach", base)
+                change()
+                self.commit(name)
+                r = self.guard(base=base)
+                if refusal:
+                    self.refused(r, f"refused: {refusal}", "1 refused; ")
+                else:
+                    self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_text_with_a_colon_outside_the_two_sections_is_skipped(self):
         self.write({"src/x.py": "x\n", "src/locked/k.py": "k2\n"})
         self.commit("x")
@@ -562,7 +594,8 @@ class ScopeGuard(unittest.TestCase):
             self.assertIn(f'"tests/{test.name}"', gates, f"{test.name} tests a gate file but is not in GATES")
         listed = set(re.findall(r'"([^"]+)"', gates))
         missing, named = gate_gaps(ROOT, listed)
-        self.assertEqual(missing, [], "a gate test names a script or imports a tests/ module that is not in GATES")
+        self.assertEqual(missing, [], "a gate test names a script or imports a tests/ module that is not in GATES; "
+                                      "rename the file if the test does not use it")
         self.assertIn("scripts/check-public.sh", named["tests/test_skill_budget.py"])
 
     def collector_tree(self, gate_text, **extra):
@@ -600,6 +633,30 @@ class ScopeGuard(unittest.TestCase):
         self.assertEqual(gaps, ["tests/deeper.py names scripts/other.sh", "tests/helper_mod.py imports tests/deeper.py",
                                 "tests/test_gate.py imports tests/helper_mod.py",
                                 "tests/test_gate.py names scripts/tokrep.py"])
+
+    def test_the_gate_collector_ignores_files_that_a_gate_test_does_not_cite(self):
+        top = "scripts"
+        noise = [f"{top}/README.md", f"{top}/toklib/README.md", f"{top}/tokpack.json", f"{top}/tokword", "tokdir/tokutil.py",
+                 *(f"{folder}/{stem}.py" for folder in ("tokbuild/toklib", f"skills/tokskill/{top}") for stem in ("json", "tokutil"))]
+        text = 'import json, importlib.tokutil\nNAMES = ["README.md", "tokpack.json", "tokword"]\nX = "scripts/verify", "skills", "tokdir"\n'
+        gaps, _ = gate_gaps(self.collector_tree(text, **dict.fromkeys(noise, "x\n")), {"tests/test_gate.py"})
+        self.assertEqual(gaps, [])
+
+    def test_the_gate_collector_still_catches_plain_names_and_data_files_cited_by_path(self):
+        cases = {"scripts/tokdata.json": ['P = "scripts/tokdata.json"\n', 'P = Path("scripts", "tokdata.json")\n'],
+                 "scripts/toklib/tokdata.json": ['P = "./scripts/toklib/tokdata.json"\n',
+                                                 'P = ROOT / "scripts" / "toklib" / "tokdata.json"\n'],
+                 "scripts/tokword": ['P = "scripts/tokword"\n', "P = ROOT / 'scripts' / 'tokword'\n", 'P = Path("scripts") / "tokword"\n',
+                                     'P = Path("scripts").joinpath("tokword")\n', 'P = "scripts/" + "tokword"\n'],
+                 "skills/tokskill/tokrun.sh": ['P = ROOT / "skills" / "tokskill" / "tokrun.sh"\n', 'P = "skills/tokskill/tokrun.sh"\n'],
+                 "skills/tokskill/tokhelp.py": ["from skills.tokskill import tokhelp\n"],
+                 **{f"{folder}/{stem}.py": [f"import {stem}\n"] for folder, stem in (("scripts", "json"), ("tests", "token"))}}
+        for path, texts in cases.items():
+            for text in texts:
+                with self.subTest(path=path, text=text):
+                    gaps, _ = gate_gaps(self.collector_tree(text, **{path: "x = 1\n"}), {"tests/test_gate.py"})
+                    self.assertEqual([g.split()[-1] for g in gaps], [path])
+            (self.d / "tree" / path).unlink()
 
     def test_the_gate_collector_is_quiet_when_every_named_script_and_helper_is_listed(self):
         root = self.collector_tree('NAME = "tokrep.py"\nimport helper_mod\nimport os\n',
@@ -1101,7 +1158,8 @@ class ScopeGuard(unittest.TestCase):
             for call in found:
                 self.assertIn("/copy.git -c ", call)
         for flag in ("--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=none"):
-            self.assertIn(f" {flag} ", reads["diff"][0])
+            for call in reads["diff"]:
+                self.assertIn(f" {flag} ", call)
 
     def test_git_environment_of_the_caller_is_ignored(self):
         self.write({"src/a.py": "a2\n"})

@@ -56,8 +56,8 @@ merge base, or else at <base> (a head forked before the contract was added), fou
 match the contract byte for byte, so an uncommitted edit cannot widen OWNS; two tracked paths that differ only
 by case or Unicode form are refused, and so is a tracked name that is not a file. A contract outside the repo,
 or tracked at neither commit, is not pinned: keep it where the thread under test cannot write.
-Python bytecode (a __pycache__ folder or a *.pyc file, in any case) is refused even when OWNS covers it, and
---allow-gate-edit does not lift that: Python can run a planted one in place of the source beside it.
+Python bytecode (a __pycache__ folder or a *.pyc file, in any case) is refused even when OWNS covers it, unless
+the diff deletes it, and --allow-gate-edit does not lift that: Python can run a planted one in place of the source.
 --allow-gate-edit lifts only the gate rule, for a task whose subject is the gate itself, and prints a warning
 naming each gate file the diff touches.
 
@@ -333,9 +333,12 @@ def compare(repo, work, base, head, contract, data, owns, deny, allow_gate):
     if len(bases) != 1 or not SHA.fullmatch(bases[0]):
         fail(64, f"{base} and {head} must have exactly one merge base, found {len(bases)}")
     merge_base = bases[0]
-    raw = git(work, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
-              "--ignore-submodules=none", "--name-only", "-z", merge_base, head, "--")
-    paths = sorted({p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p})
+
+    def diff(*only):
+        raw = git(work, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
+                  "--ignore-submodules=none", "--name-only", *only, "-z", merge_base, head, "--")
+        return {p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p}
+    paths, deleted = sorted(diff()), diff("--diff-filter=D")
     owned, denied = matcher(owns, False), matcher(deny, True)
     gate, bytecode = matcher(GATES, True), matcher(BYTECODE, True)
     names = contract_names(repo, contract)
@@ -357,7 +360,7 @@ def compare(repo, work, base, head, contract, data, owns, deny, allow_gate):
         if not owned(path):
             refused.append(f"{shown}: outside OWNS")
             continue
-        if bytecode(path):
+        if bytecode(path) and path not in deleted:
             refused.append(f"{shown}: Python bytecode; Python can run it in place of the source")
             continue
         hit = gate(path) or (path if fold(path) in map(fold, names) else None)

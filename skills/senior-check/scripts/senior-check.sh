@@ -122,7 +122,7 @@ if [[ -f SPEC.md ]]; then grep -q '^Approved: ' SPEC.md && out PASS spec-approve
 
 # 5. Safety: no secret in the history (.gitleaksignore holds triaged false positives).
 if command -v gitleaks >/dev/null; then
-  errors=$(gitleaks git . --no-banner --redact --log-level error 2>&1 >/dev/null); rc=$?
+  errors=$(gitleaks git . --no-banner --no-color --redact --log-level error 2>&1 >/dev/null); rc=$?
   [[ -z "$errors" ]] || printf '%s\n' "$errors" >&2
   if [[ $rc -eq 0 && -z "$errors" ]]; then out PASS secrets "gitleaks: no leaks in history"
   elif [[ $rc -eq 0 ]]; then out FAIL secrets "gitleaks could not scan the whole history; see its errors on stderr"
@@ -134,5 +134,5 @@ echo "---"; echo "$fails FAIL"
 }
 
 { errors=$(audit "$@" 2>&1 >&3 3>&-); rc=$?; } 3>&1
-[[ -z "$errors" ]] || printf '%s\n' "$errors" | LC_ALL=C tr -d '\000-\011\013-\037\177' | sed 's/^/stderr: /' >&2
+[[ -z "$errors" ]] || printf '%s\n' "$errors" | LC_ALL=C tr -d '\000-\011\013-\037\177' | LC_ALL=C sed 's/^/stderr: /' >&2
 exit "$rc"

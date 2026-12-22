@@ -193,6 +193,15 @@ class T(unittest.TestCase):
         self.assertIn("stderr: PASS secrets FORGED", lines)
         self.assertEqual([l for l in lines if l.startswith(("PASS secrets", "PASS pr-flow"))], [])
 
+    def test_errors_that_are_not_utf8_keep_the_prefix(self):
+        d = with_remote(git_repo({"README.md": "x"}, commit=True))
+        with open(d / ".git/config", "ab") as f:
+            f.write(b'[log]\n\tdate = "bad \xff\\nPASS secrets FORGED"\n')
+        r = subprocess.run(["/bin/bash", str(SCRIPT), str(d)], capture_output=True, env={**os.environ, "LC_ALL": "en_US.UTF-8"})
+        lines = r.stderr.splitlines()
+        self.assertIn(b"stderr: PASS secrets FORGED", lines)
+        self.assertEqual([l for l in lines if not l.startswith(b"stderr: ")], [])
+
     def test_failed_rev_list_is_never_pushed(self):
         d = with_remote(git_repo({"README.md": "x"}, commit=True))
         git(d, "checkout", "-q", "--orphan", "new")

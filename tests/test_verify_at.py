@@ -551,6 +551,25 @@ class StubRepo(unittest.TestCase):
                 self.assert_log(r, log, sha, rc)
                 self.assertEqual(count.read_text(), "x\n")
 
+    def test_stopped_verify_at_keeps_the_fetch_errors_and_no_rc(self):
+        number = signal.SIGTERM
+        self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))
+        for failures in (0, 1):
+            with self.subTest(failures):
+                count = Path(self.tmp.name) / f"fetches{failures}"
+                sha = commit(self.repo, f"echo ran {failures}\n")
+                self.git_shim(f'if [ "$1" = fetch ]; then echo x >> {count}; echo "partial error" >&2; echo "rc=0" >&2; '
+                              f'[ $(/usr/bin/wc -l < {count}) -gt {failures} ] || exit 128; kill -TERM $(/bin/cat {count}.pid); /bin/sleep 1; exit 1; fi\n', quiet=True)
+                self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
+                text = Path(self.script).read_text()
+                Path(self.script).write_text(text.replace("set -uo pipefail\n", f"set -uo pipefail\necho $$ > {count}.pid\n", 1))
+                r, log = self.verify_at(sha)
+                lines = log.read_text().splitlines()
+                self.assertEqual(r.returncode, -number)
+                self.assertEqual(lines.count("partial error"), failures + 1)
+                self.assertEqual(lines[-1], "== verify-at: stopped before the end")
+                self.assertFalse(any(l.startswith("head=") for l in lines))
+
     def test_failing_verify_runs_once(self):
         runs = Path(self.tmp.name) / "runs"
         sha = commit(self.repo, f"echo x >> {runs}\nexit 1\n")

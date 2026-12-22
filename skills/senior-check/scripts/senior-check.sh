@@ -52,7 +52,7 @@ elif ! recent=$(git log --first-parent --format='%P%x09%s' -20 "origin/$def"); t
 else
   # First-parent history: a merge commit (2 parents) or a "(#N)" subject is a PR; anything else looks direct.
   # Rebase-merged PRs look direct too, so only a clear majority is a FAIL.
-  direct=$(printf '%s\n' "$recent" | awk -F'\t' '{ if (split($1,p," ")<2 && $2 !~ /\(#[0-9]+\)$/) n++ } END { print n+0 }')
+  direct=$(printf '%s\n' "$recent" | LC_ALL=C awk -F'\t' '{ if (split($1,p," ")<2 && $2 !~ /\(#[0-9]+\)$/) n++ } END { print n+0 }')
   total=$(printf '%s\n' "$recent" | grep -c .)
   if ! [[ "$direct/$total" =~ ^[0-9]+/[0-9]+$ ]]; then out FAIL pr-flow "could not count the commits of origin/$def"
   elif [[ "$direct" -le 2 ]]; then out PASS pr-flow "$direct/$total recent commits on $def outside a PR"
@@ -84,7 +84,7 @@ if [[ -z "$app" ]] && listed pyproject.toml; then
   [[ $rc -eq 0 ]] && app="pyproject.toml scripts"; [[ $rc -gt 1 ]] && unread+=(pyproject.toml)
 fi
 files=$(git -c core.quotePath=false ls-files) || unread+=("git ls-files")
-[[ -n "$app" ]] || app=$(printf '%s\n' "$files" | awk '/(^|\/)index\.html$/ && !/(^|\/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)\// && !n++') || unread+=("the list of files")
+[[ -n "$app" ]] || app=$(printf '%s\n' "$files" | LC_ALL=C awk '/(^|\/)index\.html$/ && !/(^|\/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)\// && !n++') || unread+=("the list of files")
 driver=""; ! git rev-parse -q --verify HEAD >/dev/null || driver=$(LC_ALL=C git -c core.quotePath=false grep -lE --no-color '[[:graph:]]' HEAD -- ':(glob).claude/skills/verify-?*/SKILL.md' | sed -n '1s/^HEAD://p')
 if [[ -n "$driver" ]]; then out PASS user-path "$driver"
 elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a committed, regular, non-blank .claude/skills/verify-<app>/SKILL.md; judgment call: skip it for a library or if an end-to-end test already starts the real app, else create it with pstack create-verification-skill"
@@ -128,7 +128,7 @@ if [[ -f SPEC.md ]]; then grep -q '^Approved: ' SPEC.md && out PASS spec-approve
 
 # 5. Safety: no secret in the history (.gitleaksignore holds triaged false positives).
 if command -v gitleaks >/dev/null; then
-  errors=$(gitleaks git . --no-banner --no-color --redact --log-level error 2>&1 >/dev/null); rc=$?
+  errors=$(gitleaks git . --platform none --no-banner --no-color --redact --log-level error 2>&1 >/dev/null); rc=$?
   [[ -z "$errors" ]] || printf '%s\n' "$errors" >&2
   if [[ $rc -eq 0 && -z "$errors" ]]; then out PASS secrets "gitleaks: no leaks in history"
   elif [[ $rc -eq 0 ]]; then out FAIL secrets "gitleaks could not scan the whole history; see its errors on stderr"

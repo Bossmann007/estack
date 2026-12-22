@@ -15,7 +15,7 @@ Clones <repo-url> at <sha40> into a new temp dir, prepares it and runs its scrip
 step and scripts/verify run under env -i (HOME, a fixed PATH, TMPDIR, LANG, GIT_CONFIG_GLOBAL=/dev/null,
 GIT_TERMINAL_PROMPT=0), stdin from /dev/null, with a 3h timeout each (VERIFY_AT_TIMEOUT may only shorten it,
 for tests). verify-at calls its own helpers by absolute path.
-Only git fetch is retried, and only on exit 128 (git's own fatal error, as in a network failure): 3 attempts in all. The log keeps each attempt after the head= line.
+Only git fetch is retried, and only on exit 128 (git's own fatal error, as in a network failure): 3 attempts in all. The log keeps each attempt after the head= line, or at its end when a signal stops verify-at.
 A pnpm repo must pin packageManager pnpm@N.N.N+sha<bits>.<hex>; verify-at runs that exact tarball with node
 (bin/pnpm.mjs from pnpm 11, bin/pnpm.cjs before). Run it as an executable: bash -p is required.
 Writes <log-dir>/<sha40>.<UTC stamp>.<pid>.log: first lines sha= and date=, last line rc=N; then <log>.sha256.
@@ -43,7 +43,7 @@ log="$logdir/$name"
 ( set -o noclobber; : > "$log" ) 2>/dev/null || { echo "verify-at: $log exists or cannot be created" >&2; exit 73; }
 
 work=$(/usr/bin/mktemp -d "$tmp/verify-at.XXXXXX") || { echo "verify-at: cannot create a temp dir in $tmp" >&2; exit 73; }
-trap '/bin/rm -rf "$work"' EXIT
+trap 'stopped; /bin/rm -rf "$work"' EXIT
 repo="$work/repo"
 
 finish() {
@@ -57,6 +57,10 @@ finish() {
 keep_attempts() {
   [ -f "$work/attempts" ] || return 0
   /bin/cat "$work/attempts" >> "$log" && /bin/rm "$work/attempts"
+}
+
+stopped() {
+  [ ! -f "$work/attempts" ] || { keep_attempts; echo "== verify-at: stopped before the end" >> "$log"; }
 }
 
 fail() { keep_attempts; echo "== verify-at: $2" >> "$log"; finish "$1"; }

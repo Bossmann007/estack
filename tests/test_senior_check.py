@@ -320,6 +320,28 @@ class T(unittest.TestCase):
                     self.assertNotIn(f"PASS {check} ", out)
                 self.assertIn("FAIL on-default ", out)
 
+    def test_a_subject_in_another_encoding_is_counted_in_every_locale(self):
+        d = git_repo({"README.md": "x"}, commit=True)
+        for i in range(14):
+            git(d, "commit", "-q", "--allow-empty", "-m", f"direct {i}")
+        raw = b"tree %s\nparent %s\nauthor t <t@t> 1700000000 +0000\ncommitter t <t@t> 1700000000 +0000\n\ncorre\xe7\xe3o\n" % tuple(
+            subprocess.run(["git", "-C", str(d), "rev-parse", r], check=True, capture_output=True).stdout.strip() for r in ("HEAD^{tree}", "HEAD"))
+        sha = subprocess.run(["git", "-C", str(d), "hash-object", "-t", "commit", "-w", "--stdin"], input=raw, check=True, capture_output=True).stdout
+        git(d, "update-ref", "refs/heads/main", sha.decode().strip())
+        with_remote(d)
+        for locale in ("C", "C.UTF-8", "en_US.UTF-8"):
+            with self.subTest(locale):
+                self.assertIn("FAIL pr-flow 16/16 recent commits pushed to main without a PR", self.output(d, env={"LC_ALL": locale})[1])
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not installed")
+    def test_a_remote_url_that_gitleaks_cannot_link_does_not_fail_secrets(self):
+        d = git_repo({"README.md": "x"}, commit=True)
+        git(d, "remote", "add", "origin", "org-1234@github.com:org/repo.git")
+        for url in ("org-1234@github.com:org/repo.git", "me@nas.local:repos/a.git"):
+            with self.subTest(url):
+                git(d, "remote", "set-url", "origin", url)
+                self.assertIn("PASS secrets gitleaks: no leaks in history", self.output(d)[1])
+
     def test_unlisted_files_cannot_hide_an_app(self):
         d = git_repo({"index.html": "x"}, commit=True)
         (d / ".git/index").write_text("garbage")

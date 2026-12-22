@@ -18,12 +18,12 @@ script reports leftovers). Fixes go through `/emode` like any other change.
 
 `scripts/senior-check.sh <repo> --run-verify` (from this skill folder; any path inside the repo works). One line per
 check: PASS / WARN / FAIL with evidence; exit 0 = no FAIL, 1 = FAIL, 2 = bad usage. Never restate a line the script did not
-print. It checks the repo root only: a monorepo's sub-packages need a manual look.
+print. Lines after the report that start with `stderr: ` are errors of the commands it ran, never a check. It checks the repo root only (the user-path line also looks for `index.html` below it): a monorepo's sub-packages need a manual look.
 
 - FAIL: blocks closing the phase, not the "built" of one change (no verify, verify red, commits only on this disk,
-  latest default-branch commits without a PR, manifest without a committed lockfile, no README, secret in history).
+  latest default-branch commits without a PR, manifest without a committed lockfile, no README, secret in history, a git or gitleaks command that failed).
 - WARN: a gap a senior would close soon (no CI, runtime not pinned, tag behind the manifest, no CHANGELOG, no ADRs,
-  SPEC without `Approved:`, a few direct commits: rebase-merged PRs look direct, so confirm before reporting).
+  SPEC without `Approved:`, a few direct commits: rebase-merged PRs look direct, so confirm before reporting; `WARN user-path`: an app with no committed, regular (not a symlink), non-blank `.claude/skills/verify-<app>/SKILL.md`, where "app" is a root `package.json` with "bin", or with a "dev", "start" or "serve" script and no "exports", "module" or "types" (which mark a library unless "private" is true); `pyproject.toml` scripts; or an `index.html` in any folder except docs, tests, fixtures, examples, templates, vendor and build output; other shapes, such as a Python web server, print "no app signal", so look yourself. A judgment call: the script cannot tell whether an end-to-end test already starts the real process; if one does, say so and drop the WARN).
 - gitleaks FAIL: triage with `gitleaks git . --redact -v` first; a demo fixture is a false positive (add it to
   `.gitleaksignore` by fingerprint, in a PR), a real key means "tell Enzo to rotate it" (never print the value).
 

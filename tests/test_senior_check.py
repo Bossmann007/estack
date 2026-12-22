@@ -277,6 +277,49 @@ class T(unittest.TestCase):
                     (d / next(iter(files))).chmod(0)
                 self.assertIn(expected, self.output(d)[1])
 
+    def test_unreadable_or_dangling_documents_earn_no_pass(self):
+        files = {"README.md": "x", "SPEC.md": "x", "docs/adr/1.md": "x", ".github/workflows/ci.yml": "x", ".nvmrc": "22",
+                 "package.json": '{"version": "1"}', "package-lock.json": "{}", "CHANGELOG.md": "x"}
+        checks = ("readme", "spec", "adr", "ci", "runtime-pin", "lockfile", "changelog")
+        names = [name for name in files if name != "package.json"]
+        healthy = "\n".join(self.output(git_repo(files, commit=True))[1])
+        for check in checks:
+            self.assertIn(f"PASS {check} ", healthy)
+        for breaks in ("mode", "link"):
+            with self.subTest(breaks):
+                d = git_repo(files, commit=True)
+                for name in names:
+                    if breaks == "mode":
+                        (d / name).chmod(0)
+                    else:
+                        (d / name).unlink()
+                        (d / name).symlink_to("missing")
+                out = "\n".join(self.output(d)[1])
+                for check in checks:
+                    self.assertNotIn(f"PASS {check} ", out)
+
+    def test_folder_that_git_cannot_open_is_not_a_clean_worktree(self):
+        d = git_repo({"README.md": "x"}, commit=True)
+        (d / "closed").mkdir()
+        (d / "closed").chmod(0)
+        self.addCleanup((d / "closed").chmod, 0o700)
+        self.assertIn("WARN worktree git status reports nothing to commit, but printed an error (see stderr)", self.output(d)[1])
+
+    def test_failed_helper_command_is_never_a_pass(self):
+        d = git_repo({"README.md": "x", "web/index.html": "x"}, commit=True)
+        git(d, "branch", "-M", "main")
+        with_remote(d)
+        (d / "new").write_text("x")
+        for tool, checks in (("grep", ("worktree", "pr-flow")), ("awk", ("pr-flow", "user-path")), ("gitleaks", ("secrets",))):
+            with self.subTest(tool), tempfile.TemporaryDirectory() as bin_dir:
+                stub = Path(bin_dir) / tool
+                stub.write_text("#!/bin/sh\necho broken >&2\nexit %d\n" % (0 if tool == "gitleaks" else 2))
+                stub.chmod(0o755)
+                out = "\n".join(self.output(d, env={"PATH": f"{bin_dir}:{os.environ['PATH']}"})[1])
+                for check in checks:
+                    self.assertNotIn(f"PASS {check} ", out)
+                self.assertIn("FAIL on-default ", out)
+
     def test_unlisted_files_cannot_hide_an_app(self):
         d = git_repo({"index.html": "x"}, commit=True)
         (d / ".git/index").write_text("garbage")

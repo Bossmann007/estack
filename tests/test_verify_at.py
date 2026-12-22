@@ -541,7 +541,6 @@ class StubRepo(unittest.TestCase):
         count = Path(self.tmp.name) / "fetches"
         self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
         for name, rc in (("HUP", 129), ("INT", 130), ("TERM", 143)):
-            # a background job or nohup starts the suite with INT or HUP ignored, and git would inherit that
             number = signal.Signals[f"SIG{name}"]
             self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))
             with self.subTest(name):

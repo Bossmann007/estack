@@ -18,6 +18,8 @@ fails=0
 out() { printf '%-4s %-22s %s\n' "$1" "$2" "$(printf '%s' "$3" | LC_ALL=C tr -d '\n' | clean)"; [[ "$1" == FAIL ]] && fails=$((fails+1)); return 0; }
 tracked() { [[ -n "$(git --literal-pathspecs ls-files -- "$1")" ]]; }
 listed() { [[ -f "$1" || -L "$1" ]]; }
+readable() { [[ -f "$1" && -r "$1" ]]; }
+keep_readable() { kept=(); local f; for f in "$@"; do readable "$f" && kept+=("$f"); done; return 0; }
 
 def=$(git symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's#^origin/##')
 [[ -n "$def" ]] || def=$(git rev-parse -q --verify origin/main >/dev/null && echo main || echo master)
@@ -28,7 +30,9 @@ has_origin=0; git rev-parse -q --verify "origin/$def" >/dev/null && has_origin=1
 before=$(git status --porcelain); status_rc=$?
 dirty=$(printf '%s' "$before" | grep -c .)
 if [[ $status_rc -ne 0 ]]; then out FAIL worktree "git status failed (exit $status_rc)"
-else [[ "$dirty" -eq 0 ]] && out PASS worktree "clean" || out WARN worktree "$dirty uncommitted paths on branch ${branch:-detached}"; fi
+elif [[ -n "$before" ]]; then out WARN worktree "$dirty uncommitted paths on branch ${branch:-detached}"
+elif [[ -n "$(git status --porcelain 2>&1)" ]]; then out WARN worktree "git status reports nothing to commit, but printed an error (see stderr)"
+else out PASS worktree "clean"; fi
 if unpushed=$(git rev-list --count '@{u}..HEAD' 2>/dev/null); then :
 elif [[ $has_origin -eq 1 ]]; then unpushed=$(git rev-list --count "origin/$def..HEAD") || { out FAIL pushed "git rev-list failed (exit $?)"; unpushed=-1; }
 else
@@ -39,7 +43,7 @@ fi
 if [[ "$unpushed" -ge 0 ]]; then
   [[ "$unpushed" -eq 0 ]] && out PASS pushed "no local-only commits" || out FAIL pushed "$unpushed commits not on the remote"
 fi
-[[ "$branch" == "$def" && "$dirty" -gt 0 ]] && out FAIL on-default "editing directly on $def"
+[[ "$branch" == "$def" && -n "$before" ]] && out FAIL on-default "editing directly on $def"
 [[ "$branch" == "$def" && $status_rc -ne 0 ]] && out FAIL on-default "on $def, and git status cannot show whether it was edited"
 
 # 2. Process: work ships by PR, CI runs, one command proves health.
@@ -50,12 +54,13 @@ else
   # Rebase-merged PRs look direct too, so only a clear majority is a FAIL.
   direct=$(printf '%s\n' "$recent" | awk -F'\t' '{ if (split($1,p," ")<2 && $2 !~ /\(#[0-9]+\)$/) n++ } END { print n+0 }')
   total=$(printf '%s\n' "$recent" | grep -c .)
-  if [[ "$direct" -le 2 ]]; then out PASS pr-flow "$direct/$total recent commits on $def outside a PR"
+  if ! [[ "$direct/$total" =~ ^[0-9]+/[0-9]+$ ]]; then out FAIL pr-flow "could not count the commits of origin/$def"
+  elif [[ "$direct" -le 2 ]]; then out PASS pr-flow "$direct/$total recent commits on $def outside a PR"
   elif [[ "$direct" -le 10 ]]; then out WARN pr-flow "$direct/$total recent commits on $def look direct (rebase-merged PRs count here)"
   else out FAIL pr-flow "$direct/$total recent commits pushed to $def without a PR"; fi
 fi
-ci=(.github/workflows/*.yml .github/workflows/*.yaml)
-[[ ${#ci[@]} -gt 0 ]] && out PASS ci "${ci[*]}" || out WARN ci "no GitHub Actions workflow"
+keep_readable .github/workflows/*.yml .github/workflows/*.yaml
+[[ ${#kept[@]} -gt 0 ]] && out PASS ci "${kept[*]}" || out WARN ci "no GitHub Actions workflow"
 if [[ -x scripts/verify ]]; then
   if [[ $run_verify -eq 1 ]]; then
     if log=$(mktemp "${TMPDIR:-/tmp}/senior-check.XXXXXX"); then
@@ -79,7 +84,7 @@ if [[ -z "$app" ]] && listed pyproject.toml; then
   [[ $rc -eq 0 ]] && app="pyproject.toml scripts"; [[ $rc -gt 1 ]] && unread+=(pyproject.toml)
 fi
 files=$(git -c core.quotePath=false ls-files) || unread+=("git ls-files")
-[[ -n "$app" ]] || app=$(printf '%s\n' "$files" | grep -E '(^|/)index\.html$' | grep -vE '(^|/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)/' | head -1)
+[[ -n "$app" ]] || app=$(printf '%s\n' "$files" | awk '/(^|\/)index\.html$/ && !/(^|\/)(docs?|tests?|__tests__|fixtures|examples?|templates|vendor|dist|build|coverage)\// && !n++') || unread+=("the list of files")
 driver=""; ! git rev-parse -q --verify HEAD >/dev/null || driver=$(LC_ALL=C git -c core.quotePath=false grep -lE --no-color '[[:graph:]]' HEAD -- ':(glob).claude/skills/verify-?*/SKILL.md' | sed -n '1s/^HEAD://p')
 if [[ -n "$driver" ]]; then out PASS user-path "$driver"
 elif [[ -n "$app" ]]; then out WARN user-path "app ($app) without a committed, regular, non-blank .claude/skills/verify-<app>/SKILL.md; judgment call: skip it for a library or if an end-to-end test already starts the real app, else create it with pstack create-verification-skill"
@@ -91,16 +96,16 @@ manifest=(); lockreq=()
 listed package.json && manifest+=(package.json)
 listed pyproject.toml && { grep -qE '^dependencies *=|^\[tool\.poetry\.dependencies\]|^\[project\.optional-dependencies\]|^\[dependency-groups\]' pyproject.toml; [[ $? -ne 1 ]]; } && manifest+=(pyproject.toml)
 for f in Cargo.toml go.mod requirements*.txt; do listed "$f" && manifest+=("$f"); done
-have=(); for f in package-lock.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb uv.lock poetry.lock Cargo.lock go.sum packages.lock.json; do tracked "$f" && have+=("$f"); done
+have=(); for f in package-lock.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb uv.lock poetry.lock Cargo.lock go.sum packages.lock.json; do readable "$f" && tracked "$f" && have+=("$f"); done
 for f in requirements*.txt; do
-  [[ -f $f && -r $f ]] && tracked "$f" && LC_ALL=C awk '!/^[[:space:]]*(#|$|-)/ && !/==/ { exit 1 }' "./$f" && have+=("$f (all pinned)")
+  readable "$f" && tracked "$f" && LC_ALL=C awk '!/^[[:space:]]*(#|$|-)/ && !/==/ { exit 1 }' "./$f" && have+=("$f (all pinned)")
 done
 csproj=(*.csproj)
 if [[ ${#manifest[@]} -eq 0 && ${#csproj[@]} -eq 0 ]]; then out PASS lockfile "no dependency manifest at the root"
 elif [[ ${#have[@]} -gt 0 ]]; then out PASS lockfile "${have[*]}"
 elif [[ ${#manifest[@]} -eq 0 ]]; then out WARN lockfile ".NET project without packages.lock.json (opt-in)"
 else out FAIL lockfile "${manifest[*]} without a committed lockfile"; fi
-pin=(); for f in .nvmrc .node-version .python-version .tool-versions global.json rust-toolchain.toml mise.toml; do [[ -f $f ]] && pin+=("$f"); done
+pin=(); for f in .nvmrc .node-version .python-version .tool-versions global.json rust-toolchain.toml mise.toml; do readable "$f" && pin+=("$f"); done
 [[ -f package.json ]] && grep -q '"engines"' package.json && pin+=("package.json engines")
 [[ -f pyproject.toml ]] && grep -q 'requires-python' pyproject.toml && pin+=("requires-python")
 [[ ${#pin[@]} -gt 0 ]] && out PASS runtime-pin "${pin[*]}" || out WARN runtime-pin "runtime version not pinned"
@@ -109,16 +114,16 @@ ver=""; [[ -f package.json ]] && ver=$(python3 -I -c 'import json;print(json.loa
 lasttag=$(git describe --tags --abbrev=0 2>/dev/null)
 if [[ -n "$ver" ]]; then
   [[ "${lasttag#v}" == "$ver" ]] && out PASS release-tag "v$ver tagged" || out WARN release-tag "manifest $ver, last tag '${lasttag:-none}'"
-  [[ -f CHANGELOG.md ]] && out PASS changelog "CHANGELOG.md" || out WARN changelog "versioned project without CHANGELOG.md"
+  readable CHANGELOG.md && out PASS changelog "CHANGELOG.md" || out WARN changelog "versioned project without CHANGELOG.md"
 fi
 
 # 4. Docs a senior leaves behind: how to run it, what it is for, why it is built this way.
-readme=(README.*); [[ -f README ]] && readme+=(README)
-[[ ${#readme[@]} -gt 0 ]] && out PASS readme "${readme[0]}" || out FAIL readme "no README"
-s=(); for f in SPEC.md PROJECT.md docs/SPEC.md; do [[ -f $f ]] && s+=("$f"); done
-[[ ${#s[@]} -gt 0 ]] && out PASS spec "${s[*]}" || out WARN spec "no SPEC.md or PROJECT.md"
-adr=(docs/adr/*.md docs/decisions/*.md)
-[[ ${#adr[@]} -gt 0 ]] && out PASS adr "${#adr[@]} decision records" || out WARN adr "no ADRs (docs/adr/)"
+keep_readable README.* README
+[[ ${#kept[@]} -gt 0 ]] && out PASS readme "${kept[0]}" || out FAIL readme "no README"
+keep_readable SPEC.md PROJECT.md docs/SPEC.md
+[[ ${#kept[@]} -gt 0 ]] && out PASS spec "${kept[*]}" || out WARN spec "no SPEC.md or PROJECT.md"
+keep_readable docs/adr/*.md docs/decisions/*.md
+[[ ${#kept[@]} -gt 0 ]] && out PASS adr "${#kept[@]} decision records" || out WARN adr "no ADRs (docs/adr/)"
 if [[ -f SPEC.md ]]; then grep -q '^Approved: ' SPEC.md && out PASS spec-approved "$(grep -m1 '^Approved: ' SPEC.md)" || out WARN spec-approved "SPEC.md has no 'Approved:' line"; fi
 
 # 5. Safety: no secret in the history (.gitleaksignore holds triaged false positives).

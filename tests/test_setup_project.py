@@ -124,7 +124,7 @@ class T(unittest.TestCase):
         ask = "When the repo is not the user's own, or you cannot tell, ask before the first command that runs its code"
         self.assertIn(ask, item)
         self.assertLess(item.index(ask), item.index("Run each one"))
-        self.assertIn("If the answer is no, run none of them and report each check as not run.", item)
+        self.assertIn("If the answer is no, run none of them, skip item 3 and report each check as not run.", item)
 
     def test_declined_guard_keeps_the_file_and_is_reported(self):
         text = SKILL.read_text()

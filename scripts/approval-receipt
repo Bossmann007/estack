@@ -9,19 +9,31 @@ newline. That needs --verdict APPROVE; an existing approval file is never overwr
 --verdict APPROVE, with or without --approval-file, needs a verdict text whose first non-empty line (lines end
 at a newline only), stripped, is exactly "APPROVE <sha40>". That line is the guarantee. The rest of the text goes
 through a fixed list of phrases that refuse it, a cross-check and not parsing: CHANGES NEEDED, REQUESTED or
-REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE or DON'T MERGE, NOT or CANNOT APPROVE(D); a
-Status, Verdict, Result or Unblock field (also a Markdown table row) whose value is blocked, partial,
-inconclusive, fail, failure, failed or issue(s), also in quotes or brackets; a line that starts with BLOCKED
-(after Markdown marks); and APPROVE, APPROVED, APPROVES or APPROVING followed on the same line, after any
-non-alphanumerics, by a hex id of 7 or more characters (a word of digits counts) that is not a prefix of <sha40>.
-For these two rules a line also ends at a lone CR, VT, FF, NEL, U+2028 or U+2029. The phrases match in any
-case, singular or plural, joined by whitespace, _, -, en and em dashes, ~, Markdown marks or nothing, with
-word boundaries that treat _ as a separator, after Unicode NFKC, without format and control characters and other
-default ignorable code points (zero-width spaces, U+034F, variation selectors, Hangul fillers) and with the common
-Cyrillic and Greek lookalike letters read as Latin. Free prose is out of scope: a text that starts with the
-exact line and then argues against it in other words ("please fix the lock first", "I would not merge this")
-still passes, and the list over-refuses: "Result: issue-free", "Status: fail-safe holds" and a table header
-"| Verdict | Issues |" are refused, and so are identifiers such as do_not_merge, since _ separates words.
+REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE or DON'T MERGE, NOT or CANNOT APPROVE(D); and:
+- a Status, Verdict, Result or Unblock field (also a Markdown table row) whose value, on the same line after any
+  non-alphanumerics, is blocked, partial, inconclusive, fail, failure, failed or issue(s). A value on a later line
+  counts only for Status and Verdict, only blocked, partial, inconclusive, failed or issues, and only after a
+  separator (: = - en or em dash) and whitespace, *, ` or _: "Result:", an empty line and "**failed**" pass.
+- a line that starts with BLOCKED, after any non-alphanumerics and one list number ("1." or "1)").
+- APPROVE, APPROVED, APPROVES or APPROVING followed by a hex id of 7 or more characters (a word of digits counts)
+  that is not a prefix of <sha40>, on the same line after any non-alphanumerics, or on a later line after only
+  whitespace, dashes and * ` _ ~ \\ : > |.
+In the first two rules a check mark (U+2705, U+2713, U+2714, U+2611) stops the search, so a check mark, then
+"Issues: none", passes. A line also ends at a lone CR, VT, FF, NEL, U+2028 or U+2029. The phrases are English only
+and match in any case, singular or plural, joined by whitespace, _, ~, *, `, \\, a hyphen, dash or minus sign
+(U+2010 to U+2015, U+2212) or nothing, with word boundaries that treat _ as a separator, after Unicode NFKC and
+with the common Cyrillic and Greek lookalike letters read as Latin. Hidden characters (format and control
+characters, U+001C to U+001F too, and other default ignorable code points: zero-width spaces, U+034F, variation
+selectors, Hangul fillers) are read three ways, and one hit refuses: all deleted; each as a space; format
+characters deleted and the others as a space. The first two readings also drop ANSI CSI sequences (colours).
+
+Not covered: a phrase that shows only when some hidden characters are deleted and others read as a space, in
+another mix than those three; combining marks; and free prose: a text that starts with the exact line and then
+argues against it in other words ("please fix the lock first", "I would not merge this") still passes.
+Over-refused: "Result: issue-free", "Status: fail-safe holds", "Result: failed: 0", 'Result: {"failed": 0}', a
+table header "| Verdict | Issues |", a heading "Status" with "- Issues: none" below it, "Blocked: none" at a line
+start, "Approved:" with a list below it that starts with a date such as 20261222 or a commit id, and identifiers
+such as do_not_merge, since _ separates words.
 
 <sha40> is 40 lowercase hex characters, as safe-merge requires. <WORD> is 2-32 of A-Z and _. <id> is 1-256
 printable ASCII characters without spaces. Every check runs before anything is written; the ledger line is
@@ -49,23 +61,27 @@ import unicodedata
 SHA = re.compile(r"[0-9a-f]{40}")
 VERDICT = re.compile(r"[A-Z_]{2,32}")
 MESSAGE_ID = re.compile(r"[\x21-\x7e]{1,256}")
-MARKS = r"\s*`_~"
-DASHES = r"\u2013\u2014-"
+MARKS = r"\s*`_~\\"
+DASHES = r"\u2010-\u2015\u2212-"
 JOIN = rf"[{MARKS}{DASHES}]*"
 START = r"(?<![^\W_])"
 END = r"(?![^\W_])"
-VALUE_PAD = rf"{MARKS}|:=\"'\u2018-\u201d()\[\]<>{DASHES}"
+LINE_END = r"\n\r\x0b\x0c\x85\u2028\u2029"
+PASS_MARKS = r"\u2705\u2714\u2713\u2611"
+PAD = rf"(?:(?![{LINE_END}{PASS_MARKS}])[\W_])*"
 FIELD = r"(?:status|verdict|result|unblock)"
 BAD_VALUE = r"(?:blocked|partial|inconclusive|fail(?:ed|ure)?|issues?)"
 APOSTROPHE = "['\u2018\u2019\u02bc`]?"
 CHANGES = re.compile(
     rf"(?i){START}(?:changes?{JOIN}(?:needed|requested|required)|needs?{JOIN}changes?|request(?:ed|s|ing)?{JOIN}changes?|"
     rf"reject(?:ed|s)?|(?:do{JOIN}not|don{APOSTROPHE}t){JOIN}merge|(?:can)?not{JOIN}approved?|"
-    rf"{FIELD}[{MARKS}]*[:=|{DASHES}][{VALUE_PAD}]*{BAD_VALUE}){END}")
-LINE_END = r"\n\r\x0b\x0c\x85\u2028\u2029"
+    rf"{FIELD}(?:(?![{LINE_END}])[{MARKS}])*[:=|{DASHES}]{PAD}{BAD_VALUE}|"
+    rf"(?:status|verdict)[\s*`_]*[:=\u2013\u2014-][\s*`_]*(?:blocked|partial|inconclusive|failed|issues)){END}")
 LINE_START = rf"(?:^|(?<=[{LINE_END}]))"
-BLOCKED_LINE = re.compile(rf"(?i){LINE_START}(?:[^\S{LINE_END}]|[*`_~>#|+{DASHES}])*blocked{END}")
-OTHER_APPROVE = re.compile(rf"(?i){START}approv(?:e[sd]?|ing)(?:[^\w{LINE_END}]|_)+([0-9a-f]{{7,}}){END}")
+BLOCKED_LINE = re.compile(rf"(?i){LINE_START}{PAD}(?:[0-9]+[.)]{PAD})?blocked{END}")
+OTHER_APPROVE = re.compile(
+    rf"(?i){START}approv(?:e[sd]?|ing)(?:(?:[^\w{LINE_END}]|_)+|[{MARKS}:>|{DASHES}]+)([0-9a-f]{{7,}}){END}")
+ANSI = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")
 DEFAULT_IGNORABLE = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\ufe00-\ufe0f\ufff0-\ufff8"
     "\U000e0000-\U000e0fff]")
@@ -163,23 +179,32 @@ def publish(tmp, path):
         fail(66, f"cannot write the approval file {path}: {e}")
 
 
-def plain(text):
+def hidden(char):
+    return char not in "\t\n\v\f\r\x85" and (
+        unicodedata.category(char) in ("Cf", "Cc") or DEFAULT_IGNORABLE.match(char) is not None)
+
+
+def readings(text):
     text = unicodedata.normalize("NFKC", text)
-    text = "".join(c for c in text if c.isspace() or unicodedata.category(c) not in ("Cf", "Cc"))
-    return DEFAULT_IGNORABLE.sub("", text).translate(LOOKALIKES)
+    chars = [c for c in set(text) if hidden(c)]
+    deleted = str.maketrans(dict.fromkeys(chars, ""))
+    spaced = str.maketrans(dict.fromkeys(chars, " "))
+    mixed = str.maketrans({c: "" if unicodedata.category(c) == "Cf" else " " for c in chars})
+    found = [ANSI.sub("", text).translate(deleted), ANSI.sub(" ", text).translate(spaced), text.translate(mixed)]
+    return [words.translate(LOOKALIKES) for words in dict.fromkeys(found)]
 
 
 def check_text(sha, text):
     first = next((line.strip() for line in text.split(b"\n") if line.strip()), b"")
     if first != f"APPROVE {sha}".encode():
         fail(65, f"the verdict text must start with the line APPROVE {sha}, got {first[:120]!r}")
-    words = plain(text.decode("utf-8", "replace"))
-    asked = CHANGES.search(words) or BLOCKED_LINE.search(words)
-    if asked:
-        fail(65, f"the verdict text asks for changes: {asked.group(0)!r}")
-    others = sorted({m.lower() for m in OTHER_APPROVE.findall(words) if not sha.startswith(m.lower())})
-    if others:
-        fail(65, f"the verdict text also approves another id: {', '.join(others)}")
+    for words in readings(text.decode("utf-8", "replace")):
+        asked = CHANGES.search(words) or BLOCKED_LINE.search(words)
+        if asked:
+            fail(65, f"the verdict text asks for changes: {asked.group(0)!r}")
+        others = sorted({m.lower() for m in OTHER_APPROVE.findall(words) if not sha.startswith(m.lower())})
+        if others:
+            fail(65, f"the verdict text also approves another id: {', '.join(others)}")
 
 
 def main(argv):

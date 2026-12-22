@@ -217,6 +217,10 @@ class Claims(unittest.TestCase):
         self.ok("claim", "t3", str(self.repo), "c.py", queue=False, env=env)
         self.assertTrue((self.d / "xdg/estack/t3-claims.json").exists())
 
+    def test_braces_are_literal_text(self):
+        self.ok("claim", "t1", str(self.repo), "src/{a,b}.py")
+        self.ok("claim", "t2", str(self.repo), "src/a.py")
+
     def test_bad_arguments(self):
         cases = [[], ["claim", "t1", str(self.repo)], ["claim", "bad id", str(self.repo), "a.py"],
                  ["claim", "t1", str(self.repo), "/abs"], ["claim", "t1", str(self.repo), "../up"],

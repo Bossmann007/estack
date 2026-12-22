@@ -366,6 +366,89 @@ class Receipt(unittest.TestCase):
             with self.subTest(text):
                 self.accepted(text)
 
+    def refused_all(self, laters, reason):
+        for later in laters:
+            with self.subTest(later), tempfile.TemporaryDirectory() as d:
+                r = receipt(d, text=f"APPROVE {SHA}\n{later}\n")
+                self.assertEqual(r.returncode, 65, r.stderr)
+                self.assertIn(reason, r.stderr)
+                self.assertEqual([p.name for p in Path(d).iterdir()], ["verdict.txt"])
+
+    def test_an_approve_reaches_another_id_across_lines(self):
+        self.refused_all([f"APPROVE\n{OTHER}", f"APPROVE:\n- `{OTHER}`", f"Approve:\n{OTHER}", f"**APPROVE**\n\n`{OTHER}`",
+                          f"APPROVE\r\n{OTHER}", "I approve\ndeadbeef1234", f"PR #118:\nAPPROVE\n{OTHER}",
+                          f"APPROVED\n> {OTHER}", f"APPROVE\x1c{OTHER}"], "approves another id")
+
+    def test_a_hidden_character_between_two_words_does_not_glue_them(self):
+        self.refused_all(["end\x00REJECT", "REJECT\ufe0fx", "\u2139\ufe0fREJECT", "end\x1bREJECT", "end\u034fCHANGES NEEDED",
+                          "end\x00Status: blocked", "\u2122\ufe0fCHANGES NEEDED", "REJ\x1cECT", "REJ\x1fECT", "end\x1dREJECT",
+                          "end\u200bREJECT"], "asks for changes")
+
+    def test_a_kept_hidden_character_does_not_undo_a_removed_one(self):
+        self.refused_all(["RE\u200bJECT\x00x", "CHANGES NEE\u200bDED\ufe0fx"], "asks for changes")
+
+    def test_ansi_sequences_do_not_hide_a_phrase(self):
+        self.refused_all(["\x1b[31mREJECT\x1b[0m", "Status: \x1b[31mblocked\x1b[0m", "REJ\x1b[1;31mECT", "\x9b31mREJECT",
+                          "end\x1b[0mREJECT", "REJECT\x1b[0mx", "\x1b[1mBLOCKED\x1b[0m"], "asks for changes")
+
+    def test_removing_ansi_sequences_does_not_eat_a_phrase(self):
+        self.refused_all(["\x1b[REJECT", "\x1bREJECT", "CHANGES\x1bNEEDED", "\x1b]REJECT\x07"], "asks for changes")
+
+    def test_every_dash_joins_a_phrase(self):
+        for dash in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212-":
+            self.refused_all([f"CHANGES{dash}NEEDED", f"CHANGES{dash}REQUESTED", f"DO{dash}NOT{dash}MERGE",
+                              f"Result {dash} blocked"], "asks for changes")
+
+    def test_a_field_does_not_read_its_value_from_the_next_line(self):
+        for later in ["| Case | Result |\n|---|---|\n| Partial write | ok |", "Result:\n- Issues: none",
+                      "## Result\n\n- Issues: none", "Status:\n- Failed: 0", "Result:\r\n- Issues: none",
+                      "Result\n: issues none", "Unblock:\n\nPartial runs are fine."]:
+            with self.subTest(later):
+                self.accepted(f"APPROVE {SHA}\n{later}\n")
+
+    def test_status_and_verdict_still_read_the_next_line_after_spaces_and_marks(self):
+        self.refused_all(["Status:\nblocked", "Verdict:\n\n**failed**", "Status\n=\n`partial`", "Status =\nblocked",
+                          "## Status\n\n- Issues: none"], "asks for changes")
+
+    def test_an_equals_sign_separates_a_field_from_its_value(self):
+        self.refused_all(["Result = blocked", "Unblock=failed"], "asks for changes")
+
+    def test_symbols_before_blocked_do_not_hide_it(self):
+        self.refused_all(["+ BLOCKED", "1. BLOCKED", "2) **BLOCKED**", "> 1. BLOCKED", "- [ ] BLOCKED", "[BLOCKED](x)",
+                          "\u274c BLOCKED", "\u26a0\ufe0f BLOCKED", "Status: \U0001f534 blocked", "Result: \u274c failed",
+                          "Status: {blocked}", "Status: \u00abblocked\u00bb", "CHANGES\\_NEEDED", "DO\\_NOT\\_MERGE"],
+                         "asks for changes")
+
+    def test_a_pass_mark_before_a_value_is_not_a_refusal(self):
+        for later in ["Status: \u2705 Issues: none", "| verify result | \u2705 | failed once, the rerun passed |",
+                      "Result: \u2714\ufe0f Failed: 0", "\u2705 Blocked: none", "\u2611 Blocked: none", "\u2713 Blocked: none"]:
+            with self.subTest(later):
+                self.accepted(f"APPROVE {SHA}\n{later}\n")
+
+    def test_the_documented_over_refusals(self):
+        self.refused_all(["Result: failed: 0", 'Result: {"failed": 0}', "Blocked: none", "| Verdict | Issues |",
+                          "test_do_not_merge passes"], "asks for changes")
+        self.refused_all(["Approved:\n- 20261222 is the date"], "approves another id")
+
+    def test_the_documented_gaps_still_pass(self):
+        for later in ["Result:\n\n**failed**", "RE\x00JECT\x00x", "REJE\u0301CT", "I would not merge this"]:
+            with self.subTest(later):
+                self.accepted(f"APPROVE {SHA}\n{later}\n")
+
+    def test_a_byte_that_is_not_utf8_still_ends_a_word(self):
+        raw = self.d / "raw.txt"
+        raw.write_bytes(f"APPROVE {SHA}\nREJECT".encode() + b"\xffx\n")
+        r = receipt(self.d, "--text-file", str(raw))
+        self.assertEqual(r.returncode, 65, r.stderr)
+        self.assertIn("asks for changes", r.stderr)
+
+    def test_long_runs_are_not_quadratic(self):
+        for run in ["approve" + "\n" * 500000, "status:" + " \u2014" * 250000, "changes" + "\n-" * 250000,
+                    "result: " * 62500, "\x1b[" * 250000, "1" * 500000, "> " * 250000]:
+            with self.subTest(run[:12]):
+                r = receipt(self.d, text=f"APPROVE {SHA}\n{run}\n", approval=False, timeout=15)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
 
 class SafeMergeAcceptsTheFiles(sm.Gate):
     def test_safe_merge_merges_with_emitted_approval_files(self):

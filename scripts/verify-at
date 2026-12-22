@@ -59,11 +59,15 @@ keep_attempts() {
   /bin/cat "$work/attempts" >> "$log" && /bin/rm "$work/attempts"
 }
 
-stopped() {
-  [ ! -f "$work/attempts" ] || { keep_attempts; echo "== verify-at: stopped before the end" >> "$log"; }
+unfinished() {
+  [ ! -f "$work/attempts" ] || { echo "== verify-at: not finished; fetch attempts:" >> "$log"; keep_attempts; }
 }
 
-fail() { keep_attempts; echo "== verify-at: $2" >> "$log"; finish "$1"; }
+stopped() {
+  [ ! -f "$work/attempts" ] || { unfinished; echo "== verify-at: stopped before the end" >> "$log"; }
+}
+
+fail() { unfinished; echo "== verify-at: $2" >> "$log"; finish "$1"; }
 
 step() {
   local label=$1 dir=$2; shift 2

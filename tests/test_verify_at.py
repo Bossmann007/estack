@@ -525,6 +525,7 @@ class StubRepo(unittest.TestCase):
             self.assertIn(f"HTTP2 error {n}", lines)
             self.assertIn(f"== verify-at: fetch attempt {n} rc=128", lines)
         self.assertEqual(lines[-3:], [f"== verify-at: fetch {sha} failed (rc=128)", "", "rc=128"])
+        self.assertLess(lines.index("== verify-at: not finished; fetch attempts:"), lines.index("HTTP2 error 1"))
         self.assertNotIn("ran", lines)
 
     def test_timed_out_or_killed_fetch_is_not_retried(self):
@@ -568,6 +569,8 @@ class StubRepo(unittest.TestCase):
                 self.assertEqual(r.returncode, -number)
                 self.assertEqual(lines.count("partial error"), failures + 1)
                 self.assertEqual(lines[-1], "== verify-at: stopped before the end")
+                fetched = lines.index(f"== verify-at: fetch {sha}")
+                self.assertEqual(lines[fetched + 1:fetched + 3], ["== verify-at: not finished; fetch attempts:", "partial error"])
                 self.assertFalse(any(l.startswith("head=") for l in lines))
 
     def test_failing_verify_runs_once(self):

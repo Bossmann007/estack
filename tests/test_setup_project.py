@@ -125,6 +125,7 @@ class T(unittest.TestCase):
         self.assertIn(ask, item)
         self.assertLess(item.index(ask), item.index("Run each one"))
         self.assertIn("If the answer is no, run none of them, skip item 3 and report each check as not run.", item)
+        self.assertIn("| not run (user said no)", SKILL.read_text())
 
     def test_declined_guard_keeps_the_file_and_is_reported(self):
         text = SKILL.read_text()

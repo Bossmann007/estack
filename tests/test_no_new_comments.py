@@ -33,7 +33,7 @@ class NoNewCommentsTests(unittest.TestCase):
         (self.repo / name).write_text(text)
 
     def check(self) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.repo), "--base", "HEAD"],
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), "--root", str(self.repo), "--base", "HEAD"],
                               capture_output=True, text=True)
 
     def test_clean_diff_passes(self) -> None:
@@ -92,7 +92,7 @@ class NoNewCommentsTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "sub")
         self.write("sub/s.py", "x = 1\n# why\n")
-        r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.repo / "sub"), "--base", "HEAD"],
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), "--root", str(self.repo / "sub"), "--base", "HEAD"],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("s.py:2:", r.stdout)
@@ -201,14 +201,14 @@ class NoNewCommentsTests(unittest.TestCase):
 
     def test_missing_base_fails_when_ci_is_set(self) -> None:
         env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "CI": "1"}
-        r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.repo), "--base", "no-such-ref"],
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), "--root", str(self.repo), "--base", "no-such-ref"],
                            capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("SKIPPED", r.stdout)
 
     def test_unknown_base_is_skipped(self) -> None:
         env = {k: v for k, v in os.environ.items() if k != "CI"}
-        r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.repo), "--base", "no-such-ref"],
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), "--root", str(self.repo), "--base", "no-such-ref"],
                            capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0)
         self.assertIn("SKIPPED", r.stdout)

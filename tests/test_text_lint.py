@@ -84,7 +84,7 @@ class TextLint(unittest.TestCase):
         self.assertEqual([f[0] for f in tl.lint(d)], ["machine-path"])
 
     def test_kit_is_clean(self):
-        r = subprocess.run([sys.executable, str(ROOT / "scripts/text-lint.py")], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/text-lint.py")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)
 
 

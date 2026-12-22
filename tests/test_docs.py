@@ -6,7 +6,7 @@ SCRIPT = ROOT / "scripts/validate-docs.py"
 
 
 def run(root=None):
-    return subprocess.run([sys.executable, str(SCRIPT), *([str(root)] if root else [])], capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), *([str(root)] if root else [])], capture_output=True, text=True)
 
 
 class T(unittest.TestCase):

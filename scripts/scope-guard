@@ -15,6 +15,10 @@ swapped or missing object in <repo> (loose or packed), a graft, a replace ref or
 what is compared: the fetch fails or the true history arrives. A history with an object git fsck calls an error
 (a tree with duplicate entries, say) is refused too, and so is a shallow <repo>. The whole history of both
 commits is copied on every run.
+scope-guard's own git calls run without commit-graph, grafts and replace refs, but for the file transport git drops
+GIT_CONFIG_PARAMETERS, GIT_GRAFT_FILE and GIT_NO_REPLACE_OBJECTS (git rev-parse --local-env-vars) before it runs
+upload-pack in <repo>, so that side reads the thread's commit-graph. Every object is still checked on arrival, so the
+result stays fail-closed: the fetch fails (exit 64) or the true history arrives.
 What stays open: a process of the same OS user can race the temp dir, swap the git on PATH or edit a contract
 kept where it can write. git runs without global or system config, without lazy fetches from a promisor remote,
 with the diff options pinned, and a repo with core.worktree set is refused. Run scope-guard from a trusted
@@ -23,7 +27,11 @@ checkout, not the branch under test.
 The contract file is read once from the given path, never from the tree at <head>, and must not be a symlink.
 It holds an OWNS: line and a MUST NOT TOUCH: line, each followed on the same line by globs separated by commas,
 and by more lines of globs (one or more per line, "- " bullets and backticks allowed, blank lines skipped) until
-another header: a line that is not a bullet and starts with upper-case words and a colon, such as DONE WHEN:.
+another header: a line that is not a bullet and starts with upper-case words and a colon followed by whitespace or the
+end of the line, such as DONE WHEN:. A colon with no space after it is refused (exit 64), never guessed at: any such
+line inside OWNS or MUST NOT TOUCH (READS:docs/x.md), and OWNS:x or MUST NOT TOUCH:x anywhere in the file, also bold,
+before the first header or inside another section. Write a path really named like that as a bullet (- API:v1/x.py).
+Other text with such a colon outside the two sections (HTTPS://...) is skipped.
 Both sections must list at least one glob; prose before the first header is skipped, a bullet there is refused.
 A glob is a path relative to the repo root: * ? and [...] never match /, ** matches any number of whole
 directories and is allowed only as a whole segment, [!...] negates a class. In OWNS, a glob whose last
@@ -48,6 +56,8 @@ merge base, or else at <base> (a head forked before the contract was added), fou
 match the contract byte for byte, so an uncommitted edit cannot widen OWNS; two tracked paths that differ only
 by case or Unicode form are refused, and so is a tracked name that is not a file. A contract outside the repo,
 or tracked at neither commit, is not pinned: keep it where the thread under test cannot write.
+Python bytecode (a __pycache__ folder or a *.pyc file, in any case) is refused even when OWNS covers it, unless
+the diff deletes it, and --allow-gate-edit does not lift that: Python can run a planted one in place of the source.
 --allow-gate-edit lifts only the gate rule, for a task whose subject is the gate itself, and prints a warning
 naming each gate file the diff touches.
 
@@ -70,7 +80,8 @@ GATES = ["scripts/verify", "scripts/scope-guard", "scripts/t3-claim", "scripts/a
          "tests/test_no_new_comments.py", "tests/test_docs.py", "scripts/check-public.sh", "scripts/goal-run.sh",
          "tests/test_check_public.py", "tests/budgets.json"]
 SECTIONS = {"OWNS": "owns", "MUST NOT TOUCH": "deny"}
-HEADER = re.compile(r"^(?:\*\*)?([A-Z][A-Z ]*[A-Z]|[A-Z])(?:\*\*)?:(?:\*\*)?(.*)$")
+BYTECODE = ["**/__pycache__", "**/*.pyc"]
+HEADER = re.compile(r"^(\*\*)?([A-Z][A-Z ]*[A-Z]|[A-Z])(\*\*)?:(\*\*)?(.*)$")
 BAD_GLOB = re.compile(r"[\s\x00-\x1f\x7f\\]")
 SHA = re.compile(r"[0-9a-f]{40}")
 WILD = re.compile(r"[*?\[]")
@@ -108,11 +119,16 @@ def parse_contract(text, path):
         item = bullet(line)
         header = None if item is not None else HEADER.match(line)
         if header:
-            section = SECTIONS.get(header.group(1))
+            opened, name, closed, stars, rest = header.groups()
+            if (rest and not rest[0].isspace()) or (stars and (closed or not opened)):
+                if name in SECTIONS or section in ("owns", "deny"):
+                    fail(64, f"contract {path}: put a space after the colon, or write a path as a bullet: {line[:80]!r}")
+                continue
+            section = SECTIONS.get(name)
             if not section:
                 section = "other"
                 continue
-            line = header.group(2)
+            line = rest
         elif item is not None:
             line = item
         if section is None and item is not None:
@@ -317,11 +333,14 @@ def compare(repo, work, base, head, contract, data, owns, deny, allow_gate):
     if len(bases) != 1 or not SHA.fullmatch(bases[0]):
         fail(64, f"{base} and {head} must have exactly one merge base, found {len(bases)}")
     merge_base = bases[0]
-    raw = git(work, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
-              "--ignore-submodules=none", "--name-only", "-z", merge_base, head, "--")
-    paths = sorted({p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p})
+
+    def diff(*only):
+        raw = git(work, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative",
+                  "--ignore-submodules=none", "--name-only", *only, "-z", merge_base, head, "--")
+        return {p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p}
+    paths, deleted = sorted(diff()), diff("--diff-filter=D")
     owned, denied = matcher(owns, False), matcher(deny, True)
-    gate = matcher(GATES, True)
+    gate, bytecode = matcher(GATES, True), matcher(BYTECODE, True)
     names = contract_names(repo, contract)
     refused, gate_hits = [], []
     for name, (pin, copy) in pinned_copies(work, names, dict.fromkeys((merge_base, base))).items():
@@ -340,6 +359,9 @@ def compare(repo, work, base, head, contract, data, owns, deny, allow_gate):
             continue
         if not owned(path):
             refused.append(f"{shown}: outside OWNS")
+            continue
+        if bytecode(path) and path not in deleted:
+            refused.append(f"{shown}: Python bytecode; Python can run it in place of the source")
             continue
         hit = gate(path) or (path if fold(path) in map(fold, names) else None)
         if hit and not allow_gate:

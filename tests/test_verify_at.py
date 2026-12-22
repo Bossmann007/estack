@@ -1,6 +1,6 @@
 """scripts/verify-at: refuses bad arguments before touching disk, and runs a stub repo's scripts/verify
 at the exact sha from a clean clone under env -i, writing sha, date, rc and a sha256 of the log."""
-import base64, hashlib, io, os, re, shutil, subprocess, sys, tarfile, tempfile, time, unittest
+import base64, hashlib, io, os, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -541,6 +541,9 @@ class StubRepo(unittest.TestCase):
         count = Path(self.tmp.name) / "fetches"
         self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
         for name, rc in (("HUP", 129), ("INT", 130), ("TERM", 143)):
+            # a background job or nohup starts the suite with INT or HUP ignored, and git would inherit that
+            number = signal.Signals[f"SIG{name}"]
+            self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))
             with self.subTest(name):
                 count.unlink(missing_ok=True)
                 sha = commit(self.repo, f"echo ran {name}\n")

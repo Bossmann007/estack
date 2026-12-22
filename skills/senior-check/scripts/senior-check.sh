@@ -61,7 +61,7 @@ else
 fi
 keep_readable .github/workflows/*.yml .github/workflows/*.yaml
 [[ ${#kept[@]} -gt 0 ]] && out PASS ci "${kept[*]}" || out WARN ci "no GitHub Actions workflow"
-if [[ -x scripts/verify ]]; then
+if [[ -x scripts/verify ]] && readable scripts/verify; then
   if [[ $run_verify -eq 1 ]]; then
     if log=$(mktemp "${TMPDIR:-/tmp}/senior-check.XXXXXX"); then
       scripts/verify >"$log" 2>&1; rc=$?
@@ -71,7 +71,7 @@ if [[ -x scripts/verify ]]; then
       elif [[ "$after" != "$before" ]]; then out WARN verify-clean "scripts/verify left changed or untracked files (git status)"; fi
     else out FAIL verify "could not create a log file; verify not run"; fi
   else out PASS verify "scripts/verify exists (pass --run-verify to run it)"; fi
-else out FAIL verify "no executable scripts/verify"; fi
+else out FAIL verify "no readable, executable scripts/verify"; fi
 unread=()
 app=""; ! listed package.json || app=$(python3 -I -c '
 import json
@@ -139,6 +139,6 @@ echo "---"; echo "$fails FAIL"
 [[ $fails -eq 0 ]]
 }
 
-{ errors=$(audit "$@" 2>&1 >&3 3>&-); rc=$?; } 3>&1
+{ errors=$( (audit "$@") 2>&1 >&3 3>&- ); rc=$?; } 3>&1
 [[ -z "$errors" ]] || printf '%s\n' "$errors" | clean | LC_ALL=C sed 's/^/stderr: /' >&2
 exit "$rc"

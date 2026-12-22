@@ -348,9 +348,20 @@ class T(unittest.TestCase):
         self.assertIn("WARN user-path cannot tell if this is an app: could not read git ls-files", self.output(d)[1])
 
     def test_verify_cannot_write_to_the_report(self):
-        d = git_repo({"README.md": "x", "scripts/verify": "#!/bin/bash\necho 'PASS forged' >&3\necho 'PASS forged'\n"})
+        d = git_repo({"README.md": "x", "scripts/verify": "#!/bin/bash\necho 'PASS forged'\n"
+                      "for fd in {3..63}; do { echo 'PASS forged' >&$fd; } 2>/dev/null; done\nexit 0\n"})
         (d / "scripts/verify").chmod(0o755)
-        self.assertNotIn("PASS forged", self.output(d, "--run-verify")[1])
+        lines = self.output(d, "--run-verify")[1]
+        self.assertIn("PASS verify scripts/verify exit 0", lines)
+        self.assertNotIn("forged", "\n".join(lines))
+
+    def test_verify_that_cannot_be_read_is_not_a_pass(self):
+        for name in ("mode", "folder"):
+            with self.subTest(name):
+                d = git_repo({"README.md": "x", "scripts/verify" if name == "mode" else "scripts/verify/a": "#!/bin/bash\n"})
+                if name == "mode":
+                    (d / "scripts/verify").chmod(0o111)
+                self.assertIn("FAIL verify no readable, executable scripts/verify", self.output(d)[1])
 
     def test_errors_are_printed_whole_after_the_report(self):
         d = with_remote(git_repo({"README.md": "x"}, commit=True))

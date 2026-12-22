@@ -1,4 +1,4 @@
-import json, os, subprocess, tempfile, unittest
+import json, os, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/senior-check/scripts/senior-check.sh"
@@ -148,6 +148,102 @@ class T(unittest.TestCase):
         for name in "abcd":
             self.assertIn(f"PASS forged {name}", out)
 
+    def output(self, d, *args, env=None):
+        r = subprocess.run(["/bin/bash", str(SCRIPT), str(d), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, env={**os.environ, **(env or {})})
+        return r.returncode, [" ".join(l.split()) for l in r.stdout.splitlines()]
+
+    def test_failed_git_status_is_never_a_clean_worktree(self):
+        sub = git_repo({"a": "x"}, commit=True)
+        for name in ("bad config", "corrupt index", "submodule without its git folder"):
+            with self.subTest(name):
+                d = git_repo({"README.md": "x", "scripts/verify": "#!/bin/sh\n"})
+                (d / "scripts/verify").chmod(0o755)
+                if name.startswith("submodule"):
+                    git(d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "sub")
+                git(d, "add", "-A")
+                git(d, "commit", "-qm", "init")
+                with_remote(d)
+                (d / "README.md").write_text("changed")
+                if name == "bad config":
+                    git(d, "config", "status.showUntrackedFiles", "banana")
+                elif name == "corrupt index":
+                    (d / ".git/index").write_text("garbage")
+                else:
+                    shutil.rmtree(d / ".git/modules")
+                code, lines = self.output(d, "--run-verify")
+                self.assertEqual(code, 1)
+                self.assertIn("FAIL worktree git status failed (exit 128)", lines)
+                self.assertTrue(any(l.startswith("FAIL on-default ") for l in lines), lines)
+                self.assertTrue(any(l.startswith("WARN verify-clean git status failed") for l in lines), lines)
+                self.assertTrue(any(l.startswith("stderr: ") and "fatal: " in l for l in lines), lines)
+
+    def test_status_that_fails_only_after_verify_warns(self):
+        d = git_repo({"README.md": "x", "scripts/verify": "#!/bin/sh\ngit config status.showUntrackedFiles banana\n"})
+        (d / "scripts/verify").chmod(0o755)
+        lines = self.output(d, "--run-verify")[1]
+        self.assertIn("WARN verify-clean git status failed (exit 0 before, 128 after scripts/verify)", lines)
+
+    def test_failed_git_log_is_never_a_pass_and_cannot_forge_a_line(self):
+        d = with_remote(git_repo({"README.md": "x"}, commit=True))
+        git(d, "config", "log.date", "bad\nPASS secrets FORGED")
+        code, lines = self.output(d)
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL pr-flow git log failed on origin/main", lines)
+        self.assertIn("stderr: PASS secrets FORGED", lines)
+        self.assertEqual([l for l in lines if l.startswith(("PASS secrets", "PASS pr-flow"))], [])
+
+    def test_failed_rev_list_is_never_pushed(self):
+        d = with_remote(git_repo({"README.md": "x"}, commit=True))
+        git(d, "checkout", "-q", "--orphan", "new")
+        self.assertIn("FAIL pushed git rev-list failed (exit 128)", self.output(d)[1])
+
+    def test_unreadable_files_are_not_a_pass(self):
+        for name, files, broken, expected in (
+            ("dangling requirements", {}, "requirements.txt", "FAIL lockfile requirements.txt without a committed lockfile"),
+            ("unreadable requirements", {"requirements.txt": "a>1\n"}, None, "FAIL lockfile requirements.txt without a committed lockfile"),
+            ("dangling next to a manifest", {"package.json": "{}"}, "requirements.txt",
+             "FAIL lockfile package.json requirements.txt without a committed lockfile"),
+            ("unreadable pyproject", {"pyproject.toml": "[project.scripts]\n"}, None,
+             "WARN user-path cannot tell if this is an app: could not read pyproject.toml"),
+            ("unreadable pyproject, lockfile", {"pyproject.toml": "dependencies = []\n"}, None,
+             "FAIL lockfile pyproject.toml without a committed lockfile"),
+            ("broken manifest", {"package.json": "{"}, "x", "WARN user-path cannot tell if this is an app: could not read package.json"),
+        ):
+            with self.subTest(name):
+                d = git_repo({"README.md": "x", **files})
+                if broken:
+                    (d / broken).symlink_to("missing")
+                git(d, "add", "-A")
+                git(d, "commit", "-qm", "init")
+                if not broken:
+                    (d / next(iter(files))).chmod(0)
+                self.assertIn(expected, self.output(d)[1])
+
+    def test_unlisted_files_cannot_hide_an_app(self):
+        d = git_repo({"index.html": "x"}, commit=True)
+        (d / ".git/index").write_text("garbage")
+        self.assertIn("WARN user-path cannot tell if this is an app: could not read git ls-files", self.output(d)[1])
+
+    def test_verify_cannot_write_to_the_report(self):
+        d = git_repo({"README.md": "x", "scripts/verify": "#!/bin/bash\necho 'PASS forged' >&3\necho 'PASS forged'\n"})
+        (d / "scripts/verify").chmod(0o755)
+        self.assertNotIn("PASS forged", self.output(d, "--run-verify")[1])
+
+    def test_errors_are_printed_whole_after_the_report(self):
+        d = with_remote(git_repo({"README.md": "x"}, commit=True))
+        git(d, "config", "log.date", "bad" + "\nPASS secrets FORGED" * 2000)
+        lines = self.output(d)[1]
+        end = lines.index("---")
+        self.assertEqual([l for l in lines[end + 2:] if not l.startswith("stderr: ")], [])
+        self.assertEqual([l for l in lines[:end] if "FORGED" in l], [])
+        self.assertGreaterEqual(lines.count("stderr: PASS secrets FORGED"), 100)
+
+    def test_bom_only_skill_warns_in_a_single_byte_locale(self):
+        d = git_repo({"index.html": "x", ".claude/skills/verify-shop/SKILL.md": "\ufeff"}, commit=True)
+        lines = self.output(d, env={"LC_ALL": "en_US.ISO8859-1"})[1]
+        self.assertTrue(any(l.startswith("WARN user-path ") for l in lines), lines)
+
     def test_file_names_cannot_forge_a_line_through_stderr(self):
         for name in ("dangling symlink", "unreadable folder"):
             with self.subTest(name):
@@ -213,7 +309,6 @@ class T(unittest.TestCase):
             "python library": {"pyproject.toml": '[project]\nname = "x"\n'},
             "library with a watcher": {"package.json": '{"exports": "./a.js", "scripts": {"dev": "tsup --watch"}}'},
             "generated pages": {"coverage/index.html": "x", "build/index.html": "x", "__tests__/index.html": "x"},
-            "broken manifest": {"package.json": "{"},
         }.items():
             with self.subTest(name):
                 line = self.user_path(files)

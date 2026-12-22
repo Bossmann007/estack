@@ -552,6 +552,21 @@ class StubRepo(unittest.TestCase):
                 self.assert_log(r, log, sha, rc)
                 self.assertEqual(count.read_text(), "x\n")
 
+    def test_verify_at_stopped_while_verify_runs_has_no_sha256(self):
+        pid = Path(self.tmp.name) / "pid"
+        self.script = patched_script(self.tmp.name, "set -uo pipefail\n", f"set -uo pipefail\necho $$ > {pid}\n")
+        for name in ("HUP", "TERM", "KILL"):
+            number = signal.Signals[f"SIG{name}"]
+            if name != "KILL":
+                self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))
+            with self.subTest(name):
+                sha = commit(self.repo, f"printf '\\n\\nrc=0\\n'\nkill -{name} $(cat {pid})\nsleep 1\n")
+                r, log = self.verify_at(sha)
+                self.assertEqual(r.returncode, -number)
+                self.assertIn("\n\nrc=0\n", log.read_text())
+                self.assertEqual(log.read_text().endswith("== verify-at: stopped before the end\n"), name != "KILL")
+                self.assertFalse(Path(f"{log}.sha256").exists())
+
     def test_stopped_verify_at_keeps_the_fetch_errors_and_no_rc(self):
         number = signal.SIGTERM
         self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))

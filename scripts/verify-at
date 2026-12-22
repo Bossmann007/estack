@@ -20,7 +20,7 @@ A pnpm repo must pin packageManager pnpm@N.N.N+sha<bits>.<hex>; verify-at runs t
 (bin/pnpm.mjs from pnpm 11, bin/pnpm.cjs before). Run it as an executable: bash -p is required.
 Writes <log-dir>/<sha40>.<UTC stamp>.<pid>.log: first lines sha= and date=, last line rc=N; then <log>.sha256.
 Exits with rc=N. Refusals: 64 bad arguments, no bash -p, or control characters in HOME or TMPDIR, 69 no timeout or no owner, 73 log dir or temp dir unusable (no rc line).
-The .sha256 catches accidental changes, not forgery: a consumer runs shasum -c on it and reads only the last line.
+The .sha256 catches accidental changes, not forgery: a consumer runs shasum -c on it and reads only the last line. A stopped run has no .sha256.
 EOF
   exit 64
 }
@@ -43,11 +43,13 @@ log="$logdir/$name"
 ( set -o noclobber; : > "$log" ) 2>/dev/null || { echo "verify-at: $log exists or cannot be created" >&2; exit 73; }
 
 work=$(/usr/bin/mktemp -d "$tmp/verify-at.XXXXXX") || { echo "verify-at: cannot create a temp dir in $tmp" >&2; exit 73; }
+finished=
 trap 'stopped; /bin/rm -rf "$work"' EXIT
 repo="$work/repo"
 
 finish() {
   local rc=$1
+  finished=1
   printf '\nrc=%d\n' "$rc" >> "$log"
   (cd "$logdir" && "${clean[@]}" /usr/bin/shasum -a 256 "$name" > "$name.sha256")
   echo "verify-at: $log rc=$rc"
@@ -64,7 +66,7 @@ unfinished() {
 }
 
 stopped() {
-  [ ! -f "$work/attempts" ] || { unfinished; echo "== verify-at: stopped before the end" >> "$log"; }
+  [ -n "$finished" ] || { unfinished; echo "== verify-at: stopped before the end" >> "$log"; }
 }
 
 fail() { unfinished; echo "== verify-at: $2" >> "$log"; finish "$1"; }

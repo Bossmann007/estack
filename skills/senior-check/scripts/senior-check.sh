@@ -12,7 +12,7 @@ usage() { echo "usage: senior-check.sh <git-repo-dir> [--run-verify]" >&2; exit 
 repo="$1"; run_verify=0
 if [[ $# -eq 2 ]]; then [[ "$2" == --run-verify ]] && run_verify=1 || usage; fi
 [[ -d "$repo" ]] || usage
-top=$(git -C "$repo" rev-parse --show-toplevel) || usage
+top=$(git -C "$repo" rev-parse --show-toplevel) && [[ -n "$top" ]] || usage
 cd "$top" || usage
 fails=0
 out() { printf '%-4s %-22s %s\n' "$1" "$2" "$(printf '%s' "$3" | LC_ALL=C tr -d '\n' | clean)"; [[ "$1" == FAIL ]] && fails=$((fails+1)); return 0; }
@@ -40,7 +40,8 @@ else
   [[ "$n" -eq 0 ]] && out WARN pushed "no commits and no remote" || out FAIL pushed "no remote: $n commits only on this disk"
   unpushed=-1
 fi
-if [[ "$unpushed" -ge 0 ]]; then
+if ! [[ "$unpushed" =~ ^-?[0-9]+$ ]]; then out FAIL pushed "could not count the local-only commits"
+elif [[ "$unpushed" -ge 0 ]]; then
   [[ "$unpushed" -eq 0 ]] && out PASS pushed "no local-only commits" || out FAIL pushed "$unpushed commits not on the remote"
 fi
 [[ "$branch" == "$def" && -n "$before" ]] && out FAIL on-default "editing directly on $def"
@@ -54,7 +55,7 @@ else
   # Rebase-merged PRs look direct too, so only a clear majority is a FAIL.
   direct=$(printf '%s\n' "$recent" | LC_ALL=C awk -F'\t' '{ if (split($1,p," ")<2 && $2 !~ /\(#[0-9]+\)$/) n++ } END { print n+0 }')
   total=$(printf '%s\n' "$recent" | grep -c .)
-  if ! [[ "$direct/$total" =~ ^[0-9]+/[0-9]+$ ]]; then out FAIL pr-flow "could not count the commits of origin/$def"
+  if ! [[ "$direct/$total" =~ ^[0-9]+/[1-9][0-9]*$ ]]; then out FAIL pr-flow "could not count the commits of origin/$def"
   elif [[ "$direct" -le 2 ]]; then out PASS pr-flow "$direct/$total recent commits on $def outside a PR"
   elif [[ "$direct" -le 10 ]]; then out WARN pr-flow "$direct/$total recent commits on $def look direct (rebase-merged PRs count here)"
   else out FAIL pr-flow "$direct/$total recent commits pushed to $def without a PR"; fi

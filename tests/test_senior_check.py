@@ -255,6 +255,18 @@ class T(unittest.TestCase):
         git(d, "checkout", "-q", "--orphan", "new")
         self.assertIn("FAIL pushed git rev-list failed (exit 128)", self.output(d)[1])
 
+    def test_git_that_exits_0_and_prints_nothing_earns_no_pass(self):
+        d = with_remote(git_repo({"README.md": "x"}, commit=True))
+        for command, check in (("log", "pr-flow"), ("rev-list", "pushed"), ("rev-parse --show-toplevel", None)):
+            with self.subTest(command):
+                stub = Path(tempfile.mkdtemp()) / "git"
+                stub.write_text(f'#!/bin/sh\ncase "$*" in "{command}"*|*" {command}"*) exit 0;; esac\nexec {shutil.which("git")} "$@"\n')
+                stub.chmod(0o755)
+                code, lines = self.output(d, env={"PATH": f"{stub.parent}:{os.environ['PATH']}"})
+                self.assertEqual(code, 1 if check else 2, lines)
+                if check:
+                    self.assertEqual([l.split()[0] for l in lines if l.split()[1:2] == [check]], ["FAIL"], lines)
+
     def test_unreadable_files_are_not_a_pass(self):
         for name, files, broken, expected in (
             ("dangling requirements", {}, "requirements.txt", "FAIL lockfile requirements.txt without a committed lockfile"),

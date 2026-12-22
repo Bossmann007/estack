@@ -20,7 +20,7 @@ listed() { [[ -f "$1" || -L "$1" ]]; }
 
 def=$(git symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's#^origin/##')
 [[ -n "$def" ]] || def=$(git rev-parse -q --verify origin/main >/dev/null && echo main || echo master)
-branch=$(git symbolic-ref -q --short HEAD)
+branch=$(git symbolic-ref -q HEAD); branch=${branch#refs/heads/}
 has_origin=0; git rev-parse -q --verify "origin/$def" >/dev/null && has_origin=1
 
 # 1. Git hygiene first, before anything (verify included) can touch the tree.
@@ -92,7 +92,7 @@ listed pyproject.toml && { grep -qE '^dependencies *=|^\[tool\.poetry\.dependenc
 for f in Cargo.toml go.mod requirements*.txt; do listed "$f" && manifest+=("$f"); done
 have=(); for f in package-lock.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb uv.lock poetry.lock Cargo.lock go.sum packages.lock.json; do tracked "$f" && have+=("$f"); done
 for f in requirements*.txt; do
-  [[ -f $f && -r $f ]] && tracked "$f" && ! grep -vE '^\s*(#|$|-)' "$f" | grep -qv '==' && have+=("$f (all pinned)")
+  [[ -f $f && -r $f ]] && tracked "$f" && LC_ALL=C awk '!/^[[:space:]]*(#|$|-)/ && !/==/ { exit 1 }' "./$f" && have+=("$f (all pinned)")
 done
 csproj=(*.csproj)
 if [[ ${#manifest[@]} -eq 0 && ${#csproj[@]} -eq 0 ]]; then out PASS lockfile "no dependency manifest at the root"

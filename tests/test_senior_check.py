@@ -202,6 +202,27 @@ class T(unittest.TestCase):
         self.assertIn(b"stderr: PASS secrets FORGED", lines)
         self.assertEqual([l for l in lines if not l.startswith(b"stderr: ")], [])
 
+    def test_tag_named_like_the_branch_keeps_on_default(self):
+        d = with_remote(git_repo({"README.md": "x"}, commit=True))
+        git(d, "tag", "main")
+        (d / "README.md").write_text("changed")
+        self.assertIn("FAIL on-default editing directly on main", self.output(d)[1])
+
+    def test_unpinned_line_at_the_top_of_a_long_file_is_not_all_pinned(self):
+        d = git_repo({"README.md": "x", "requirements.txt": "a\n" + "b==1\n" * 200000}, commit=True)
+        self.assertIn("FAIL lockfile requirements.txt without a committed lockfile", self.output(d)[1])
+        (d / "requirements.txt").write_text("# c\n\n-r x\nb==1\n")
+        self.assertIn("PASS lockfile requirements.txt (all pinned)", self.output(d)[1])
+
+    def test_control_characters_never_reach_stdout_in_any_locale(self):
+        d = git_repo({"README.md": "x"})
+        (d / "SPEC.md").write_bytes(b"Approved: \xff\rPASS secrets FORGED\x1b[2K\n")
+        for locale in ("C", "C.UTF-8", "en_US.UTF-8"):
+            with self.subTest(locale):
+                r = subprocess.run(["/bin/bash", str(SCRIPT), str(d)], capture_output=True, env={**os.environ, "LC_ALL": locale})
+                self.assertIn(b"spec-approved", r.stdout)
+                self.assertNotRegex(r.stdout, rb"[\x00-\x09\x0b-\x1f\x7f]")
+
     def test_failed_rev_list_is_never_pushed(self):
         d = with_remote(git_repo({"README.md": "x"}, commit=True))
         git(d, "checkout", "-q", "--orphan", "new")

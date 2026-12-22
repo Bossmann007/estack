@@ -1,6 +1,6 @@
 """scripts/safe-merge: every refusal names its reason and never reaches gh pr merge; the one accepted case runs exactly
 gh pr merge <N> --repo <owner/repo> --merge --match-head-commit <sha40>. gh and git are stubs found on the script's PATH."""
-import os, subprocess, tempfile, unittest
+import hashlib, os, subprocess, tempfile, unittest
 from pathlib import Path
 
 import test_verify_at as va
@@ -55,7 +55,15 @@ class Gate(unittest.TestCase):
     def write_log(self, sha=SHA, stamp=STAMP, pid=1, **kw):
         path = self.logs / f"{sha}.{stamp}.{pid}.log"
         path.write_text(log_text(**kw))
+        self.seal(path)
         return path
+
+    def put(self, text):
+        self.log.write_text(text)
+        self.seal(self.log)
+
+    def seal(self, path):
+        Path(f"{path}.sha256").write_text(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n")
 
     def stub(self, refs=None, view=None, merge_rc=0, git_rc=0, view_rc=0, repo_id=ALLOWED_IDS[REPO], id_rc=0):
         refs = f"{SHA}\trefs/pull/7/head" if refs is None else refs
@@ -115,10 +123,6 @@ class Accepted(Gate):
 
     def test_older_failing_log_does_not_block(self):
         self.write_log(stamp=OLDER, tail="\nrc=1\n")
-        self.accepts()
-
-    def test_sha256_file_is_never_read(self):
-        self.log.with_name(self.log.name + ".sha256").write_text("garbage\n")
         self.accepts()
 
     def test_merge_failure_is_passed_on(self):
@@ -212,7 +216,7 @@ class PullRequest(Gate):
     def test_allowed_repo_name_needs_its_own_id(self):
         for name, repo_id in ALLOWED_IDS.items():
             self.url = f"{va.BASE}{name}.git"
-            self.log.write_text(log_text(url=self.url))
+            self.put(log_text(url=self.url))
             for other in ["42", "", "null", f"{repo_id}0", f"{repo_id}\n42", *(i for n, i in ALLOWED_IDS.items() if n != name)]:
                 with self.subTest(name=name, other=other):
                     self.stub(repo_id=other)
@@ -294,7 +298,7 @@ class Log(Gate):
     def edit(self, old, new):
         text = log_text()
         self.assertIn(old, text)
-        self.log.write_text(text.replace(old, new, 1))
+        self.put(text.replace(old, new, 1))
 
     def test_missing_log(self):
         self.log.unlink()
@@ -315,7 +319,7 @@ class Log(Gate):
                      f"{SHA.upper()}.{STAMP}.1.log"]:
             with self.subTest(name):
                 self.log = self.logs / name
-                self.log.write_text(log_text())
+                self.put(log_text())
                 self.refuses("log file name")
                 self.log.unlink()
 
@@ -331,13 +335,13 @@ class Log(Gate):
         lines = log_text().splitlines(keepends=True)
         for n in range(HEADER_LINES):
             with self.subTest(n + 1):
-                self.log.write_text("".join(lines[:n] + ["junk\n"] + lines[n + 1:]))
+                self.put("".join(lines[:n] + ["junk\n"] + lines[n + 1:]))
                 self.refuses(f"log line {n + 1} ")
-                self.log.write_text("".join(lines[:n] + [lines[n].rstrip("\n") + "\r\n"] + lines[n + 1:]))
+                self.put("".join(lines[:n] + [lines[n].rstrip("\n") + "\r\n"] + lines[n + 1:]))
                 self.refuses(f"log line {n + 1} ")
-        self.log.write_text("\n" + log_text())
+        self.put("\n" + log_text())
         self.refuses("log line 1 ")
-        self.log.write_text("\nrc=0\n")
+        self.put("\nrc=0\n")
         self.refuses("log line 1 ")
 
     def test_header_lines_match_whole(self):
@@ -346,7 +350,7 @@ class Log(Gate):
         for n in range(1, HEADER_LINES + 1):
             for changed in ["x" + lines[n - 1], lines[n - 1].swapcase()] + ([] if n in open_ended else [lines[n - 1] + "x"]):
                 with self.subTest(changed):
-                    self.log.write_text("\n".join([*lines[:n - 1], changed, *lines[n:]]) + "\n\nrc=0\n")
+                    self.put("\n".join([*lines[:n - 1], changed, *lines[n:]]) + "\n\nrc=0\n")
                     self.refuses(f"log line {n} ")
 
     def test_fetch_line_names_another_sha(self):
@@ -354,7 +358,7 @@ class Log(Gate):
         self.refuses("log line 13 ")
 
     def test_empty_log(self):
-        self.log.write_bytes(b"")
+        self.put("")
         self.refuses("log line 1 ")
 
     @unittest.skipIf(os.geteuid() == 0, "root reads any file")
@@ -366,27 +370,43 @@ class Log(Gate):
         lines = log_text().splitlines()
         for n in range(1, HEADER_LINES + 1):
             with self.subTest(n):
-                self.log.write_text("\n".join([*lines[:n - 1], lines[n - 1][:2] + "\0" + lines[n - 1][2:], *lines[n:]]) + "\n\nrc=0\n")
+                self.put("\n".join([*lines[:n - 1], lines[n - 1][:2] + "\0" + lines[n - 1][2:], *lines[n:]]) + "\n\nrc=0\n")
                 self.refuses("log header has a NUL byte")
 
     def test_nul_byte_in_the_tested_output_is_allowed(self):
-        self.log.write_text(log_text(tail="\0\n\nrc=0\n"))
+        self.put(log_text(tail="\0\n\nrc=0\n"))
         self.accepts()
 
     def test_header_pasted_after_a_wrong_header(self):
-        self.log.write_text(log_text(sha=OTHER) + log_text())
+        self.put(log_text(sha=OTHER) + log_text())
         self.refuses("log line 1 ")
 
     def test_log_of_another_repo(self):
-        self.log.write_text(log_text(url=va.BASE + "other.git"))
+        self.put(log_text(url=va.BASE + "other.git"))
         self.refuses("log line 3 ")
 
     def test_only_a_final_rc_0_after_a_blank_line_counts(self):
         for tail in ["\nrc=1\n", "\nrc=124\n", "\nrc=00\n", "\nrc=0", "\nrc=0\n\n", "\nrc=0\r\n", "\nrc=0 \n", "rc=0\n", "x\nrc=0\n",
                      " \nrc=0\n", "\nxrc=0\n", "\nrc=0\nmore\n", "\nrc=0\n\nrc=1\n", "\nrc=1\nrc=0\n", "", "\nrc=\0000\n"]:
             with self.subTest(tail):
-                self.log.write_text(log_text(tail=tail))
+                self.put(log_text(tail=tail))
                 self.refuses("does not end with a blank line and rc=0")
+
+    def test_log_without_its_own_sha256_is_refused(self):
+        newer = self.write_log(stamp=NEWER)
+        for path, reason in [(self.log, "log does not end with a blank line and rc=0, or its .sha256"), (newer, "a newer verify-at log")]:
+            side, good = Path(f"{path}.sha256"), Path(f"{path}.sha256").read_text()
+            for text in [None, "", "garbage\n", good.replace(path.name, "other.log"), good[1:], good + good, good.split()[0] + "\n"]:
+                with self.subTest(path=path.name, text=text):
+                    side.unlink() if text is None else side.write_text(text)
+                    self.refuses(reason)
+                    side.write_text(good)
+        self.accepts()
+
+    def test_log_changed_after_the_end_is_refused(self):
+        with open(self.log, "a") as f:
+            f.write("late line\n\nrc=0\n")
+        self.refuses("its .sha256 is missing or does not match")
 
     def test_newer_or_same_second_log_that_is_not_rc_0(self):
         for stamp, pid in [(NEWER, 1), (STAMP, 2)]:

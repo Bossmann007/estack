@@ -101,6 +101,6 @@ pstack `poteto-mode`'s Principles section is the index (24 one-liners, each with
 
 ## Failures
 
-- The check fails → read its output, fix the root cause, rerun the same check; after two failed corrections, or a third review round in the same family, §6. Same feature or symptom failed twice: `/prior-art-check` stuck mode (how others built it) before §6; if the next try fails, stop and tell the user.
+- The check fails → read its output, fix the root cause, rerun the same check; after two failed corrections, or a third review round in the same family, §6; whoever asks the user to accept a leftover collects what `worker.md` ties it to: PR, sha, finding and message id (when the channel has one). Same feature or symptom failed twice: `/prior-art-check` stuck mode (how others built it) before §6; if the next try fails, stop and tell the user.
 - A subagent, bot or thread reports "verify passed" → rerun `scripts/verify` yourself; its report is a claim until then.
 - pstack cannot be read (no `installPath`, missing file) → keep working from estack's own text (this file, `worker.md`, `principles`) and say so in one line.

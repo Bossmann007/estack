@@ -1,6 +1,6 @@
 """scripts/verify-at: refuses bad arguments before touching disk, and runs a stub repo's scripts/verify
 at the exact sha from a clean clone under env -i, writing sha, date, rc and a sha256 of the log."""
-import base64, hashlib, io, os, re, shutil, subprocess, sys, tarfile, tempfile, time, unittest
+import base64, hashlib, io, os, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,8 +17,8 @@ TOOL = {name: shutil.which(name) for name in ["cat", "cp", "env", "mkdir", "sed"
 PNPM_MARKER = "pnpm from the verified tarball"
 
 
-def run(*args, env=None, input=None):
-    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=env, input=input)
+def run(*args, env=None, input=None, script=SCRIPT):
+    return subprocess.run([str(script), *args], capture_output=True, text=True, env=env, input=input)
 
 
 def patched_script(d, old, new):
@@ -199,6 +199,8 @@ class Refusal(unittest.TestCase):
 
 
 class StubRepo(unittest.TestCase):
+    script = SCRIPT
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -219,11 +221,11 @@ class StubRepo(unittest.TestCase):
         shim(shims / "node", f'echo "node-shim $*"\necho "node-script $({TOOL["cat"]} "$1")"\necho "node-env $({env_names})"\n{TOOL["cat"]}\n')
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "HOME": str(home)}
 
-    def git_shim(self, extra=""):
-        shim(self.shims / "git", f'echo "git-args $*" >&2\n{extra}args=(); for a in "$@"; do case $a in {BASE}*) a="file://{self.tmp.name}/${{a#{BASE}}}"; a="${{a%.git}}";; esac; args+=("$a"); done\nexec {shutil.which("git")} "${{args[@]}}"\n')
+    def git_shim(self, extra="", quiet=False):
+        shim(self.shims / "git", ("" if quiet else 'echo "git-args $*" >&2\n') + f'{extra}args=(); for a in "$@"; do case $a in {BASE}*) a="file://{self.tmp.name}/${{a#{BASE}}}"; a="${{a%.git}}";; esac; args+=("$a"); done\nexec {shutil.which("git")} "${{args[@]}}"\n')
 
     def verify_at(self, sha, extra_env=None, input=None):
-        r = run(self.url, sha, str(self.logdir), env={**self.env, **(extra_env or {})}, input=input)
+        r = run(self.url, sha, str(self.logdir), env={**self.env, **(extra_env or {})}, input=input, script=self.script)
         logs = sorted(self.logdir.glob(f"{sha}.*.log"))
         self.assertEqual(len(logs), 1, (r.stdout, r.stderr))
         return r, logs[0]
@@ -489,10 +491,109 @@ class StubRepo(unittest.TestCase):
     def test_unknown_sha_fails_in_fetch_with_a_log(self):
         commit(self.repo, "exit 0\n")
         missing = "0123456789abcdef0123456789abcdef01234567"
+        self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
         r, log = self.verify_at(missing)
         self.assertNotEqual(r.returncode, 0)
         lines = self.assert_log(r, log, missing, r.returncode)
         self.assertTrue(any(re.match(r"^== verify-at: fetch .* failed", l) for l in lines))
+
+    def flaky_fetch(self, failures, rc=128):
+        count = Path(self.tmp.name) / "fetches"
+        self.git_shim(f'if [ "$1" = fetch ]; then echo x >> {count}; n=$(/usr/bin/wc -l < {count}); '
+                      f'[ $n -gt {failures} ] || {{ echo "HTTP2 error $((n))" >&2; exit {rc}; }}; fi\n', quiet=True)
+        self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
+        return lambda: len(count.read_text().split())
+
+    def test_fetch_that_fails_twice_is_retried_and_keeps_the_header(self):
+        sha = commit(self.repo, "echo fine\n")
+        fetches = self.flaky_fetch(2)
+        r, log = self.verify_at(sha)
+        lines = self.assert_log(r, log, sha, 0)
+        self.assertEqual(fetches(), 3)
+        self.assertEqual(lines[11:15], ["== verify-at: clone", f"== verify-at: fetch {sha}", "== verify-at: checkout", f"head={sha}"])
+        self.assertEqual(lines[15:20], ["HTTP2 error 1", "== verify-at: fetch attempt 1 rc=128", "HTTP2 error 2",
+                                        "== verify-at: fetch attempt 2 rc=128", "== verify-at: fetch attempt 3 rc=0"])
+        self.assertTrue(log.read_text().endswith("fine\n\nrc=0\n"))
+
+    def test_fetch_that_always_fails_stops_after_three_attempts(self):
+        sha = commit(self.repo, "echo ran\n")
+        fetches = self.flaky_fetch(99)
+        r, log = self.verify_at(sha)
+        lines = self.assert_log(r, log, sha, 128)
+        self.assertEqual(fetches(), 3)
+        for n in (1, 2, 3):
+            self.assertIn(f"HTTP2 error {n}", lines)
+            self.assertIn(f"== verify-at: fetch attempt {n} rc=128", lines)
+        self.assertEqual(lines[-3:], [f"== verify-at: fetch {sha} failed (rc=128)", "", "rc=128"])
+        self.assertLess(lines.index("== verify-at: not finished; fetch attempts:"), lines.index("HTTP2 error 1"))
+        self.assertNotIn("ran", lines)
+
+    def test_timed_out_or_killed_fetch_is_not_retried(self):
+        for rc in (124, 137):
+            with self.subTest(rc):
+                sha = commit(self.repo, f"echo ran {rc}\n")
+                (Path(self.tmp.name) / "fetches").unlink(missing_ok=True)
+                fetches = self.flaky_fetch(99, rc=rc)
+                r, log = self.verify_at(sha)
+                self.assert_log(r, log, sha, rc)
+                self.assertEqual(fetches(), 1)
+
+    def test_fetch_killed_by_a_signal_is_not_retried(self):
+        count = Path(self.tmp.name) / "fetches"
+        self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
+        for name, rc in (("HUP", 129), ("INT", 130), ("TERM", 143)):
+            number = signal.Signals[f"SIG{name}"]
+            self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))
+            with self.subTest(name):
+                count.unlink(missing_ok=True)
+                sha = commit(self.repo, f"echo ran {name}\n")
+                self.git_shim(f'if [ "$1" = fetch ]; then echo x >> {count}; [ $(/usr/bin/wc -l < {count}) -gt 1 ] || kill -{name} $$; fi\n', quiet=True)
+                r, log = self.verify_at(sha)
+                self.assert_log(r, log, sha, rc)
+                self.assertEqual(count.read_text(), "x\n")
+
+    def test_verify_at_stopped_while_verify_runs_has_no_sha256(self):
+        pid = Path(self.tmp.name) / "pid"
+        self.script = patched_script(self.tmp.name, "set -uo pipefail\n", f"set -uo pipefail\necho $$ > {pid}\n")
+        for name in ("HUP", "TERM", "KILL"):
+            number = signal.Signals[f"SIG{name}"]
+            if name != "KILL":
+                self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))
+            with self.subTest(name):
+                sha = commit(self.repo, f"printf '\\n\\nrc=0\\n'\nkill -{name} $(cat {pid})\nsleep 1\n")
+                r, log = self.verify_at(sha)
+                self.assertEqual(r.returncode, -number)
+                self.assertIn("\n\nrc=0\n", log.read_text())
+                self.assertEqual(log.read_text().endswith("== verify-at: stopped before the end\n"), name != "KILL")
+                self.assertFalse(Path(f"{log}.sha256").exists())
+
+    def test_stopped_verify_at_keeps_the_fetch_errors_and_no_rc(self):
+        number = signal.SIGTERM
+        self.addCleanup(signal.signal, number, signal.signal(number, signal.SIG_DFL))
+        for failures in (0, 1):
+            with self.subTest(failures):
+                count = Path(self.tmp.name) / f"fetches{failures}"
+                sha = commit(self.repo, f"echo ran {failures}\n")
+                self.git_shim(f'if [ "$1" = fetch ]; then echo x >> {count}; echo "partial error" >&2; echo "rc=0" >&2; '
+                              f'[ $(/usr/bin/wc -l < {count}) -gt {failures} ] || exit 128; kill -TERM $(/bin/cat {count}.pid); /bin/sleep 1; exit 1; fi\n', quiet=True)
+                self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
+                text = Path(self.script).read_text()
+                Path(self.script).write_text(text.replace("set -uo pipefail\n", f"set -uo pipefail\necho $$ > {count}.pid\n", 1))
+                r, log = self.verify_at(sha)
+                lines = log.read_text().splitlines()
+                self.assertEqual(r.returncode, -number)
+                self.assertEqual(lines.count("partial error"), failures + 1)
+                self.assertEqual(lines[-1], "== verify-at: stopped before the end")
+                fetched = lines.index(f"== verify-at: fetch {sha}")
+                self.assertEqual(lines[fetched + 1:fetched + 3], ["== verify-at: not finished; fetch attempts:", "partial error"])
+                self.assertFalse(any(l.startswith("head=") for l in lines))
+
+    def test_failing_verify_runs_once(self):
+        runs = Path(self.tmp.name) / "runs"
+        sha = commit(self.repo, f"echo x >> {runs}\nexit 1\n")
+        r, log = self.verify_at(sha)
+        self.assert_log(r, log, sha, 1)
+        self.assertEqual(runs.read_text(), "x\n")
 
     def test_each_run_writes_a_new_log(self):
         sha = commit(self.repo, "exit 0\n")

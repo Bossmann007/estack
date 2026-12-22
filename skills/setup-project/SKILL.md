@@ -13,8 +13,7 @@ disable-model-invocation: true
 
 One coherent per-repo setup on top of the global Claude Code environment. Compose existing skills and templates; do not rewrite them inline.
 
-Canonical kit root: `~/Projects/estack` (the git checkout itself, no symlink).
-If missing, resolve from the plugin/repo path that contains `templates/AGENTS.md.template`.
+Canonical kit root: `~/Projects/estack` (the git checkout itself, no symlink). If missing, resolve from the plugin/repo path that contains `templates/AGENTS.md.template`.
 
 Read `references/layers.md` before writing files so global vs per-repo stays clear.
 `<pstack>` is the `installPath` of `pstack@cursor-plugins` in `~/.claude/plugins/installed_plugins.json`.
@@ -82,27 +81,28 @@ Follow `skills/setup-matt-pocock-skills/SKILL.md` under the kit root, which `syn
 
 One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emode` all depend on it.
 
-1. Take the repo's real lint, typecheck, test and build commands from its manifests and CI (`package.json`, `pyproject.toml`, workflows). Run each one and verify it works before it goes in. None invented.
+1. Take the repo's real lint, typecheck, test and build commands from its manifests and CI (`package.json`, `pyproject.toml`, workflows). When the repo is not the user's own, or you cannot tell, ask before the first command that runs its code (install included). If the answer is no, run none of them, skip item 3 and report each check as not run. Run each one and verify it works before it goes in. None invented.
 2. No `scripts/verify` yet: write it in the shape below, then `chmod +x scripts/verify`. It exists: keep it, make it executable, and check it against item 3; propose a missing part as a diff instead of rewriting the file. If the user declines it, keep the file as it is and report "exists, no guard".
 
    ```bash
    #!/usr/bin/env bash
    set -euo pipefail
    cd "$(dirname "$0")/.."
-   unset FORCE_COLOR CLICOLOR_FORCE
+   unset FORCE_COLOR CLICOLOR_FORCE PYTHON_COLORS
    LINT_COMMAND
    TYPECHECK_COMMAND
    BUILD_COMMAND
    out=$(TEST_COMMAND 2>&1) || { printf '%s\n' "$out"; exit 1; }
+   out=$(LC_ALL=C sed $'s/\033\\[[0-9;]*[A-Za-z]//g' <<<"$out")
    printf '%s\n' "$out"
    grep -qE 'TEST_COUNT' <<<"$out" || { echo "verify: no test passed" >&2; exit 1; }
    ```
 
-   One command per line, never joined with `&&` or `;`: `set -e` ignores a red command that is not last in an `&&` list. Keep the `unset`: forced color breaks the count match. Drop a line the repo has no command for; each test suite gets its own `out=`, `printf` and `grep` lines.
+   One command per line, never joined with `&&` or `;`: `set -e` ignores a red command that is not last in an `&&` list. Keep the `unset` (forced color breaks tests that check plain output) and the `sed` (color codes break the count match). Drop a line the repo has no command for; each test suite gets its own block, from `out=` to `grep`.
 
    `TEST_COUNT` matches the runner's own passed-tests line, copied from its real output, never a total that counts skipped tests: `^(ℹ|#) pass [1-9][0-9]*$` for `node --test`, `\.\.\. ok$` for `unittest -v`. Give node the real test files by pattern, such as `node --test 'test/**/*.test.js'`, never the bare command, which counts a helper file in `test/` as a pass. Known limit: node also counts a matched file with no test in it as a pass.
-3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with a deliberate lint error, then with each suite in turn pointed at an empty folder, then with every test skipped, it exits non-zero. Undo each change and confirm exit 0 again.
-4. The repo has no test: `scripts/verify` stays red. Say so and offer the first test through `../tdd/SKILL.md`; never drop the `grep` guard to make it pass; confirm it still exits non-zero.
+3. Prove both ways: `scripts/verify` exits 0 and shows the test count; with a deliberate lint error, then with each suite in turn pointed at an empty folder, then with all tests of each suite in turn marked as skipped (never filtered out of the run or the output), it exits non-zero. Undo each change and confirm exit 0 again.
+4. The repo has no test: `scripts/verify` stays red. Say so and offer the first test through `../tdd/SKILL.md`; never drop the `grep` guard to make it pass; confirm it still exits non-zero, unless the user said no to running the code.
 5. The repo has an app: run `../senior-check/scripts/senior-check.sh <repo>` and check its `user-path` line. On WARN, or when you see an app that it reports as "no app signal" (a Python or Go server, a monorepo, mobile), offer (unless it is a library or an end-to-end test already starts the real process) to create the project-local skill that drives the app the way a user does, by reading `<pstack>/skills/create-verification-skill/SKILL.md` (write it to `.claude/skills/verify-<app>/`, not `.cursor/`).
 
 ### 6. Quality gates offer (depth 2, JS/TS only)
@@ -130,7 +130,7 @@ Always end with a compact checklist:
 - Global: OK | repaired (list) | action needed (list)
 - Created/updated: (file list)
 - Matt Pocock: issue tracker = …
-- scripts/verify: exit code, N tests | red: no tests yet | exists, no guard (diff declined)
+- scripts/verify: exit code, N tests | red: no tests yet | exists, no guard (diff declined) | not run (user said no)
 - User-path skill: `path` | offered | declined | N/A (no app)
 - Quality gates: installed (measure) | declined | N/A
 - ai-memory: OK | repaired | installed | declined | skipped

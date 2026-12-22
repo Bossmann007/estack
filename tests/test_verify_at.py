@@ -537,6 +537,18 @@ class StubRepo(unittest.TestCase):
                 self.assert_log(r, log, sha, rc)
                 self.assertEqual(fetches(), 1)
 
+    def test_fetch_killed_by_a_signal_is_not_retried(self):
+        count = Path(self.tmp.name) / "fetches"
+        self.script = patched_script(self.tmp.name, "/bin/sleep 2", "/bin/sleep 0")
+        for name, rc in (("HUP", 129), ("INT", 130), ("TERM", 143)):
+            with self.subTest(name):
+                count.unlink(missing_ok=True)
+                sha = commit(self.repo, f"echo ran {name}\n")
+                self.git_shim(f'if [ "$1" = fetch ]; then echo x >> {count}; [ $(/usr/bin/wc -l < {count}) -gt 1 ] || kill -{name} $$; fi\n', quiet=True)
+                r, log = self.verify_at(sha)
+                self.assert_log(r, log, sha, rc)
+                self.assertEqual(count.read_text(), "x\n")
+
     def test_failing_verify_runs_once(self):
         runs = Path(self.tmp.name) / "runs"
         sha = commit(self.repo, f"echo x >> {runs}\nexit 1\n")

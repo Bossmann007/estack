@@ -10,8 +10,9 @@ newline. That needs --verdict APPROVE; an existing approval file is never overwr
 at a newline only), stripped, is exactly "APPROVE <sha40>". That line is the guarantee. The rest of the text goes
 through a fixed list of phrases that refuse it, a cross-check and not parsing: CHANGES NEEDED, REQUESTED or
 REQUIRED, NEEDS CHANGES, REQUEST CHANGES, REJECT, DO NOT MERGE or DON'T MERGE, NOT or CANNOT APPROVE(D); and:
-- a Status, Verdict, Result or Unblock field (also a Markdown table row) whose value, on the same line after any
-  non-alphanumerics, is blocked, partial, inconclusive, fail, failure, failed or issue(s). A value on a later line
+- a Status, Verdict, Result or Unblock field (also a Markdown table row): the name, only whitespace and
+  * ` _ ~ \\, a separator (: = | or a dash), any non-alphanumerics, and on the same line the value blocked, partial,
+  inconclusive, fail, failure, failed or issue(s). A value on a later line
   counts only for Status and Verdict, only blocked, partial, inconclusive, failed or issues, and only after a
   separator (: = - en or em dash) and whitespace, *, ` or _: "Result:", an empty line and "**failed**" pass.
 - a line that starts with BLOCKED, after any non-alphanumerics and one list number ("1." or "1)").
@@ -28,7 +29,8 @@ selectors, Hangul fillers) are read three ways, and one hit refuses: all deleted
 characters deleted and the others as a space. The first two readings also drop ANSI CSI sequences (colours).
 
 Not covered: a phrase that shows only when some hidden characters are deleted and others read as a space, in
-another mix than those three; combining marks; and free prose: a text that starts with the exact line and then
+another mix than those three; combining marks; a field without a separator right after its name ("Status blocked",
+'"status": "blocked"'); and free prose: a text that starts with the exact line and then
 argues against it in other words ("please fix the lock first", "I would not merge this") still passes.
 Over-refused: "Result: issue-free", "Status: fail-safe holds", "Result: failed: 0", 'Result: {"failed": 0}', a
 table header "| Verdict | Issues |", a heading "Status" with "- Issues: none" below it, "Blocked: none" at a line

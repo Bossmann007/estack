@@ -431,7 +431,8 @@ class Receipt(unittest.TestCase):
         self.refused_all(["Approved:\n- 20261222 is the date"], "approves another id")
 
     def test_the_documented_gaps_still_pass(self):
-        for later in ["Result:\n\n**failed**", "RE\x00JECT\x00x", "REJE\u0301CT", "I would not merge this"]:
+        for later in ["Result:\n\n**failed**", "RE\x00JECT\x00x", "REJE\u0301CT", "I would not merge this",
+                      "Status blocked", '"status": "blocked"', "Status:\n> partial", "approve 1111111m"]:
             with self.subTest(later):
                 self.accepted(f"APPROVE {SHA}\n{later}\n")
 

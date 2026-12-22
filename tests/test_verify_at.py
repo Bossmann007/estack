@@ -335,6 +335,39 @@ class StubRepo(unittest.TestCase):
         self.assertIn("node-script " + PNPM_MARKER, lines)
         self.assertIn("eng.traineddata: OK", lines)
 
+    def gate_repo(self, readme_pin=None):
+        """A stub with bots' gate, and a stub Dippy whose second commit is the one verify-at is patched to fetch."""
+        dippy = Path(self.tmp.name) / "dippy"
+        subprocess.run(["git", "init", "-q", str(dippy)], check=True)
+        pin = commit(dippy, None, files={"hook": "pinned\n"})
+        commit(dippy, None, files={"hook": "newer\n"})
+        self.script = patched_script(self.tmp.name, "2edad4a48d616a191c83417552ddc60eb79b526a", pin)
+        self.git_shim(f'set -- "${{@/#https:\\/\\/github.com\\/ldayton\\/Dippy.git/file://{dippy}}}"\n')
+        gate = self.repo / "scripts/gate"
+        gate.mkdir(parents=True)
+        (gate / "fetch_pinned.py").write_text("raise SystemExit('never run')\n")
+        (gate / "README.md").write_text(f"- `vendor/Dippy`: ldayton/Dippy 0.2.7 @{readme_pin or pin[:12]} (MIT)\n")
+        return pin, commit(self.repo, 'echo "hook $(cat scripts/gate/vendor/Dippy/hook)"\n')
+
+    def test_bots_gate_gets_the_pinned_dippy(self):
+        _, sha = self.gate_repo()
+        r, log = self.verify_at(sha)
+        self.assertIn("hook pinned", self.assert_log(r, log, sha, 0))
+
+    def test_bots_that_pin_another_dippy_exits_66(self):
+        _, sha = self.gate_repo(readme_pin="0" * 12)
+        r, log = self.verify_at(sha)
+        lines = self.assert_log(r, log, sha, 66)
+        self.assertNotIn("hook pinned", lines)
+        self.assertIn("does not name the Dippy commit", log.read_text())
+
+    def test_another_dippy_commit_than_the_pin_exits_65(self):
+        pin, sha = self.gate_repo()
+        tip = subprocess.run(["git", "-C", f"{self.tmp.name}/dippy", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        self.git_shim(f'set -- "${{@/#https:\\/\\/github.com\\/ldayton\\/Dippy.git/file://{self.tmp.name}/dippy}}"\nset -- "${{@/#{pin}/{tip}}}"\n')
+        r, log = self.verify_at(sha)
+        self.assert_log(r, log, sha, 65)
+
     def test_lying_git_cannot_pass_another_commit_as_the_sha(self):
         old = commit(self.repo, "exit 7\n")
         tip = commit(self.repo, "echo tip\nexit 0\n")

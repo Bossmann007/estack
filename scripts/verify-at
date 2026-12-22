@@ -146,6 +146,17 @@ if [ -f "$repo/one-docs/Cargo.lock" ]; then
   step "one-docs cargo fetch" "$repo/one-docs" cargo fetch --locked
 fi
 
+if [ -f "$repo/scripts/gate/fetch_pinned.py" ]; then # bots: its gate tests run a git-ignored copy of Dippy
+  dippy=2edad4a48d616a191c83417552ddc60eb79b526a
+  /usr/bin/grep -q "ldayton/Dippy .*@${dippy:0:12}" "$repo/scripts/gate/README.md" || fail 66 "scripts/gate/README.md does not name the Dippy commit that verify-at fetches (${dippy:0:12})"
+  vendor=$repo/scripts/gate/vendor/Dippy
+  step "Dippy init" "$work" git init -q "$vendor"
+  step "Dippy fetch $dippy" "$vendor" git fetch -q --depth 1 -- https://github.com/ldayton/Dippy.git "$dippy"
+  step "Dippy checkout" "$vendor" git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+  have=$("${clean[@]}" /usr/bin/git -C "$vendor" rev-parse HEAD)
+  [ "$have" = "$dippy" ] || fail 65 "Dippy HEAD is $have, expected $dippy"
+fi
+
 echo "== verify-at: scripts/verify" >> "$log"
 (cd "$repo" && exec "${clean[@]}" "$timeout_bin" -k 60 "$limit" scripts/verify) >> "$log" 2>&1 < /dev/null
 rc=$?

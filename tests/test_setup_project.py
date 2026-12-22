@@ -62,10 +62,10 @@ class T(unittest.TestCase):
                 self.assertEqual(code, 0, out)
 
     def test_suite_that_checks_plain_output_is_green_when_the_caller_forces_color(self):
-        child = "import os; print('red' if os.getenv('FORCE_COLOR') or os.getenv('CLICOLOR_FORCE') else 'plain')"
+        child = "import os; print('red' if {'FORCE_COLOR', 'CLICOLOR_FORCE', 'PYTHON_COLORS'} & set(os.environ) else 'plain')"
         body = ("import subprocess, sys; "
                 f"self.assertEqual(subprocess.check_output([sys.executable, '-c', {child!r}], text=True), 'plain\\n')")
-        for name in ("FORCE_COLOR", "CLICOLOR_FORCE"):
+        for name in ("FORCE_COLOR", "CLICOLOR_FORCE", "PYTHON_COLORS"):
             with self.subTest(name):
                 code, out = self.verify((UNITTEST, pattern("unittest -v")), files={"tests/test_a.py": suite_test(body)},
                                         env={name: "1"})
@@ -124,6 +124,7 @@ class T(unittest.TestCase):
         ask = "When the repo is not the user's own, or you cannot tell, ask before the first command that runs its code"
         self.assertIn(ask, item)
         self.assertLess(item.index(ask), item.index("Run each one"))
+        self.assertIn("If the answer is no, run none of them and report each check as not run.", item)
 
     def test_declined_guard_keeps_the_file_and_is_reported(self):
         text = SKILL.read_text()

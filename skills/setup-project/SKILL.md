@@ -81,14 +81,14 @@ Follow `skills/setup-matt-pocock-skills/SKILL.md` under the kit root, which `syn
 
 One command, exit 0 = the repo is healthy. `/goal` runs, `senior-check` and `emode` all depend on it.
 
-1. Take the repo's real lint, typecheck, test and build commands from its manifests and CI (`package.json`, `pyproject.toml`, workflows). When the repo is not the user's own, or you cannot tell, ask before the first command that runs its code (install included). Run each one and verify it works before it goes in. None invented.
+1. Take the repo's real lint, typecheck, test and build commands from its manifests and CI (`package.json`, `pyproject.toml`, workflows). When the repo is not the user's own, or you cannot tell, ask before the first command that runs its code (install included). If the answer is no, run none of them and report each check as not run. Run each one and verify it works before it goes in. None invented.
 2. No `scripts/verify` yet: write it in the shape below, then `chmod +x scripts/verify`. It exists: keep it, make it executable, and check it against item 3; propose a missing part as a diff instead of rewriting the file. If the user declines it, keep the file as it is and report "exists, no guard".
 
    ```bash
    #!/usr/bin/env bash
    set -euo pipefail
    cd "$(dirname "$0")/.."
-   unset FORCE_COLOR CLICOLOR_FORCE
+   unset FORCE_COLOR CLICOLOR_FORCE PYTHON_COLORS
    LINT_COMMAND
    TYPECHECK_COMMAND
    BUILD_COMMAND

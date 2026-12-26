@@ -115,7 +115,7 @@ class Refusal(unittest.TestCase):
                 self.assertEqual(sorted(p.name for p in Path(d).iterdir()), [])
 
     def test_timeout_can_only_be_shortened(self):
-        for value in ["4h", "0s", "100s", "1", "1m", "3h;x"]:
+        for value in ["4h", "0s", "100s", "1", "1m", "6h;x"]:
             with self.subTest(value), tempfile.TemporaryDirectory() as d:
                 logdir = Path(d) / "logs"
                 r = run(GOOD_URL, "a" * 40, str(logdir), env={**os.environ, "VERIFY_AT_TIMEOUT": value})

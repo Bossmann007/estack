@@ -18,7 +18,7 @@ TOOL_PATHS = {"git": "/usr/bin/git /opt/homebrew/bin/git /usr/local/bin/git",
 
 
 def log_text(sha=SHA, url=va.BASE + REPO + ".git", tail="\nrc=0\n"):
-    return (f"sha={sha}\ndate=2026-12-15T10:00:00Z\nurl={url}\nhost=Darwin arm64\ntimeout=3h\n"
+    return (f"sha={sha}\ndate=2026-12-15T10:00:00Z\nurl={url}\nhost=Darwin arm64\ntimeout=6h\n"
             "env HOME=/h\nenv PATH=/h/.cargo/bin:/usr/bin\nenv TMPDIR=/t\nenv LANG=en_US.UTF-8\n"
             "env GIT_CONFIG_GLOBAL=/dev/null\nenv GIT_TERMINAL_PROMPT=0\n"
             f"== verify-at: clone\n== verify-at: fetch {sha}\n== verify-at: checkout\nhead={sha}\n"

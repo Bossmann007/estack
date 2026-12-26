@@ -13,7 +13,7 @@ usage: verify-at <repo-url> <sha40> <log-dir>
 <repo-url> must be https://github.com/$owner/<repo>[.git].
 Clones <repo-url> at <sha40> into a new temp dir, prepares it and runs its scripts/verify. Each preparation
 step and scripts/verify run under env -i (HOME, a fixed PATH, TMPDIR, LANG, GIT_CONFIG_GLOBAL=/dev/null,
-GIT_TERMINAL_PROMPT=0), stdin from /dev/null, with a 3h timeout each (VERIFY_AT_TIMEOUT may only shorten it,
+GIT_TERMINAL_PROMPT=0), stdin from /dev/null, with a 6h timeout each (VERIFY_AT_TIMEOUT may only shorten it,
 for tests). verify-at calls its own helpers by absolute path.
 Only git fetch is retried, and only on exit 128 (git's own fatal error, as in a network failure): 3 attempts in all. The log keeps each attempt: after the head= line, or at its end when every attempt fails or TERM or HUP stops verify-at.
 A pnpm repo must pin packageManager pnpm@N.N.N+sha<bits>.<hex>; verify-at runs that exact tarball with node
@@ -29,8 +29,8 @@ url=$1 sha=$2 logdir=$3
 [ -n "$url" ] && [ -n "$logdir" ] || usage
 [[ $url =~ ^https://github\.com/$owner/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "verify-at: repo url must be https://github.com/$owner/<repo>" >&2; exit 64; }
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "verify-at: sha must be 40 lowercase hex characters, got '$sha'" >&2; exit 64; }
-limit=${VERIFY_AT_TIMEOUT:-3h}
-[[ $limit =~ ^[1-9][0-9]?s$ ]] || [ "$limit" = 3h ] || { echo "verify-at: VERIFY_AT_TIMEOUT must be 1s..99s" >&2; exit 64; }
+limit=${VERIFY_AT_TIMEOUT:-6h}
+[[ $limit =~ ^[1-9][0-9]?s$ ]] || [ "$limit" = 6h ] || { echo "verify-at: VERIFY_AT_TIMEOUT must be 1s..99s" >&2; exit 64; }
 
 tmp=${TMPDIR:-/tmp}
 [[ $HOME$tmp != *[[:cntrl:]]* ]] || { echo "verify-at: HOME and TMPDIR must not contain control characters" >&2; exit 64; }

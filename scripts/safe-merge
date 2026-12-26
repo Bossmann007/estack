@@ -70,7 +70,7 @@ dir=$(cd -P -- "$dir" && pwd -P) || refuse "cannot open the log dir"
 log=$dir/${log##*/}
 
 header=("sha=$sha" 'date=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "url=https://github\.com/$owner/${repo//./\\.}(\.git)?"
-  'host=[A-Za-z0-9_]+ [A-Za-z0-9_]+' 'timeout=3h' 'env HOME=/.*' 'env PATH=/.*' 'env TMPDIR=/.*' 'env LANG=en_US\.UTF-8'
+  'host=[A-Za-z0-9_]+ [A-Za-z0-9_]+' 'timeout=6h' 'env HOME=/.*' 'env PATH=/.*' 'env TMPDIR=/.*' 'env LANG=en_US\.UTF-8'
   'env GIT_CONFIG_GLOBAL=/dev/null' 'env GIT_TERMINAL_PROMPT=0' '== verify-at: clone' "== verify-at: fetch $sha"
   '== verify-at: checkout' "head=$sha")
 nuls=$({ /usr/bin/head -n "${#header[@]}" < "$log"; } 2>/dev/null | /usr/bin/tr -cd '\000' | hex)

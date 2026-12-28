@@ -19,9 +19,9 @@ If `docs/agents/issue-tracker.md` exists, use it for issue fetch. If missing, us
 
 Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
 
-The diff is `git diff --merge-base <fixed-point>` plus the untracked files (`git ls-files --others --exclude-standard :/`, the whole repo from any folder); leave out generated files and files that hold secrets (`.env*`, keys, credentials, service accounts: judge by the name, never open them), and name them in the report. What remains is the file list; every diff from here on is `git diff --merge-base <fixed-point> -- <file list>`. List the commits with `git log <fixed-point>..HEAD --oneline`.
+List the changed names with `git diff --name-only --no-renames --merge-base <fixed-point>` and the untracked files with `git ls-files --others --exclude-standard :/`; both cover the whole repo from any folder. Leave out generated files and files that hold secrets (`.env*`, keys, credentials, service accounts: judge by the name, never open them), and name them in the report. The diff is then `git diff --merge-base <fixed-point> -- :/ ':(top,exclude,literal)<left-out file>'`, with one exclusion per left-out file and its path from the repo root. List the commits with `git log <fixed-point>..HEAD --oneline`.
 
-Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
+Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and that the diff with its exclusions, or the list of untracked files that remain, is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
 
 ### 2. Identify the spec source
 
@@ -62,17 +62,17 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 **Standards sub-agent prompt** should include:
 
-- The file list from step 1 (untracked ones marked), the diff command limited to it, the commit list, and the rule: never open or quote a file that was left out.
+- The diff command from step 1 with its exclusions, the untracked files that remain, the commit list, and the rule: never open or quote a file that was left out.
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces."
 
 **Spec sub-agent prompt** should include:
 
-- The same file list, limited diff command, commit list and rule.
+- The same diff command, untracked files, commit list and rule.
 - The path or fetched contents of the spec.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding."
 
-If the spec is missing, skip the Spec sub-agent and note this in the final report. Check: every file in `git diff --name-only --merge-base <fixed-point>` and every untracked file, minus those step 1 left out, was in the prompt of each sub-agent; no left-out file was.
+If the spec is missing, skip the Spec sub-agent and note this in the final report. Check: the diff command in each prompt, run with `--stat`, shows every changed file that step 1 did not leave out and none that it did; the prompt also names every untracked file that remains.
 
 ### 5. Aggregate
 

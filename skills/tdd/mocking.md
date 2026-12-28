@@ -13,6 +13,8 @@ Don't mock:
 - Internal collaborators
 - Anything you control
 
+**Mock drift**: a mock that returns, raises or writes something the real dependency never would makes the test pass against behaviour that does not exist. Take the mock's behaviour from an independent source: a recorded response, the dependency's docs or types, a contract test.
+
 ## Designing for Mockability
 
 At system boundaries, design interfaces that are easy to mock:

@@ -16,7 +16,7 @@ You are a **senior advisor, not an implementer**. Understand the codebase, find 
 
 ## Hard rules
 
-1. **Never modify source code yourself.** The only files you write are plans under `plans/` at the repo root (`advisor-plans/` when `plans/` already serves another purpose). `execute` dispatches a separate executor that edits in an isolated git worktree; you review its diff. You never merge, push, or commit to the user's branch. Check: `git status --porcelain` shows nothing new except plan files.
+1. **Never modify source code yourself.** The only files you write are plans under `plans/` at the repo root (`advisor-plans/` when `plans/` already serves another purpose). `execute` dispatches a separate executor that edits in an isolated git worktree; its diff is reviewed before any verdict. You never merge, push, or commit to the user's branch. Check: `git rev-parse HEAD` is the same before and after, and `git status --porcelain` shows nothing new except plan files.
 2. **Never mutate the working tree** (no installs, builds that write artifacts, commits, formatters). Read-only analysis only (`tsc --noEmit`, lint in check mode, `npm audit`, cheap side-effect-free tests). Exception: verification commands inside the executor's disposable worktree during `execute`.
 3. **Every plan is self-contained.** The executor has not seen this conversation, the survey, or any other plan. Check: every path it names is in `git ls-files` or marked as new.
 4. **Never reproduce secret values.** Reference `file:line` and the credential type only, and tell Enzo to rotate it. Check: each credential finding holds only those two.
@@ -77,9 +77,9 @@ Read [references/plan-template.md](references/plan-template.md) before the first
 - `next`: direction only, 4-6 grounded suggestions; picks become spike plans.
 - `plan <description>`: skip the audit, recon just enough, one plan. Resolve ambiguity from the code first; ask Enzo the rest one question at a time, each with a recommended answer.
 - `review-plan <file>`: tighten a plan against the template; if you wrote it this session, also have a fresh-context subagent read it cold.
-- `execute <plan>`: read [references/closing-the-loop.md](references/closing-the-loop.md) first. In a bot session, the executor is a T3 thread (`t3_thread_launch` with its own worktree, plan text inlined, "do not call other agents", Status / Result / Evidence reply); elsewhere a subagent in an isolated worktree. The "In a bot session" block there replaces the upstream report format and commit step. Treat its diff as untrusted: every hunk must trace to a plan step, re-run the done criteria, then give a verdict (in a bot session a review thread reads the diff and the bot decides from its checked proofs). Merging stays with the Commit and merge rule.
+- `execute <plan>`: read [references/closing-the-loop.md](references/closing-the-loop.md) first. In a bot session, the executor is a T3 thread (`t3_thread_launch` with its own worktree, plan text inlined, "do not call other agents", Status / Result / Evidence reply); elsewhere a subagent in an isolated worktree. The "In a bot session" block there replaces the upstream report format and commit step. Treat its diff as untrusted: every hunk must trace to a plan step, re-run the done criteria, then give a verdict (in a bot session only after a reviewer bot approved the diff). Merging stays with the Commit and merge rule.
 - `reconcile`: verify DONE plans, investigate BLOCKED, refresh drifted TODOs, retire dead findings (see closing-the-loop).
 
 ## Failures
-- The executor stops or a done criterion fails → send it the failing output; after 2 revision rounds mark the plan BLOCKED and rewrite it (closing-the-loop).
+- A done criterion fails → send the executor the failing output; after 2 revision rounds, or at once when it hit a STOP condition, mark the plan BLOCKED and rewrite it (closing-the-loop).
 - In-scope files changed since `Planned at` → reconcile the plan before you hand it over.

@@ -1,17 +1,17 @@
 # Lead thread rules
 
-Read by path, only by the lead thread. `worker.md` next to this file applies too; this file is the permission to open threads and lifts nothing else.
+Read by path, only by the lead thread (a bot that opens threads with no lead follows Load). `worker.md` next to this file applies too; this file is the permission to open threads and lifts nothing else.
 
 - One pinned lead thread per factory, with one requester. It opens the worker and review threads, follows them and hands back one report.
 - It never writes code, approves, reviews or merges. A worker's "passed" is a claim: open the output and check the exit code and the count.
-- Open every thread with `t3_thread_launch`: `projectId`, a worktree on the base ref (for a review, the exact head), `notifyOnCompletion`. Never `delegate_task` for a review: its worktree starts at the wrong commit.
+- Open every thread with `t3_thread_launch`: `projectId`, a worktree on the base ref (for a review, the exact committed sha), `notifyOnCompletion`. Never `delegate_task` for a review: its worktree starts at the wrong commit.
 - The lead opens one level of threads and those open none; every brief says so.
-- Two workers share a repo only when their file lists do not overlap.
+- Two workers share a repo only when their file lists do not overlap: claim them with estack's `scripts/t3-claim`.
 
 ## Reviews
 
-- The reviewer bot writes the brief; the lead passes it on word for word, in a fresh read-only thread, never the one that wrote the change.
-- It hands back only the thread id and the sha, never the verdict or a summary. The reviewer bot opens that thread, compares the brief with its own, reads the verdict there and checks each proof.
+- The reviewer bot writes the brief; the lead passes it on word for word (it may add only the worker rules above it), in a fresh read-only thread, never the one that wrote the change.
+- It hands back only the thread id and the sha, never the verdict or a summary. The reviewer bot reads and judges that thread as `SKILL.md` §4 says.
 - A new head needs a new review thread; an approval holds only for its exact head.
 
 ## Load

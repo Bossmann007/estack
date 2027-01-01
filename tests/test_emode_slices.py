@@ -62,7 +62,7 @@ class T(unittest.TestCase):
     def test_phase_row_maps_the_playbook_go_to_the_single_approval(self):
         self.assertIn(
             "| Work across phases | `playbooks/multi-phase-plan.md`, written as the §2 slices in `SPEC.md`; its "
-            "\"explicit go\" is the Aprovar |", emode().splitlines())
+            "\"explicit go\" is the Aprovar | more than one PR | one section per PR in `SPEC.md` |", emode().splitlines())
 
     def test_third_round_of_one_family_stops_fixing_in_emode_and_worker(self):
         context = emode().split("## 6. Context", 1)[1].split("## Principles", 1)[0]
@@ -70,9 +70,9 @@ class T(unittest.TestCase):
             self.assertRegex(text, r"third review round on one PR .{0,20}a finding of the same family as earlier rounds")
             self.assertRegex(text, r"stop fixing, .*premise.*one alternative design.*accept and record the leftovers")
 
-    def test_failures_section_sends_a_third_round_of_one_family_to_section_6(self):
+    def test_failures_section_sends_the_stop_rule_to_section_6(self):
         failures = emode().split("## Failures", 1)[1]
-        self.assertIn("after two failed corrections, or a third review round in the same family, §6; whoever asks the user "
+        self.assertIn("after two failed corrections, or when the stop rule hits, §6; whoever asks the user "
                       "to accept a leftover collects what `worker.md` ties it to: PR, sha, finding and message id (when the channel has one).", failures)
 
     def test_only_the_user_accepts_leftovers_and_risky_findings_keep_blocking(self):

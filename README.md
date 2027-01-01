@@ -79,11 +79,11 @@ flowchart TD
     build --> check["Um check completo por head"]
     check --> route{"Caminhos e tamanho do diff?"}
     route -->|"todo PR"| cr["Review de código"]
-    route -->|"acesso, dados, dinheiro ou clínica"| sr["Review de segurança"]
+    route -->|"estack, One e bots: todo PR; outros: acesso, dados, dinheiro ou clínica"| sr["Review de segurança"]
     route -->|"gates, acesso, dinheiro ou mais de 500 linhas"| blind["Review às cegas"]
     fix["Thread de correção"] --> check
   end
-  cr --> bots["Bots revisores leem as próprias threads e conferem as provas"]
+  cr --> bots["Bots revisores, nunca quem pediu a construção, conferem o sha e as provas e dão o veredito"]
   sr --> bots
   blind --> bots
   bots --> same{"Todos aprovam o mesmo head?"}

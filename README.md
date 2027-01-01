@@ -61,7 +61,7 @@ Nenhuma skill do kit fica em `off` (`claude/skill-overrides.json`, só skills do
 
 ## Fluxo do emode
 
-Numa sessão de bot, o bot só orquestra: código, correção e review rodam em threads do T3 Code, em qualquer tamanho. Uma thread do T3 ou uma sessão de terminal comum faz o trabalho ela mesma. Se o desenho e [`skills/emode/SKILL.md`](skills/emode/SKILL.md) divergirem, vale o `SKILL.md`; as regras da thread líder estão em [`leader.md`](skills/emode/leader.md).
+Numa sessão de bot, o bot só orquestra: código, correção e review rodam em threads do T3 Code, em qualquer tamanho. Uma thread de trabalho do T3 ou uma sessão de terminal comum faz o trabalho ela mesma. Se o desenho e [`skills/emode/SKILL.md`](skills/emode/SKILL.md) divergirem, vale o `SKILL.md`; as regras da thread líder estão em [`leader.md`](skills/emode/leader.md).
 
 ```mermaid
 flowchart TD
@@ -75,14 +75,17 @@ flowchart TD
   yes -->|"sim"| lead
   size -->|"pequeno ou médio"| lead
   subgraph t3["T3 Code"]
-    lead["Thread líder: mede a máquina e abre uma thread por vez"] --> build["Thread de construção: worktree própria e PR"]
-    build --> check["Um check completo por head"]
+    lead["Thread líder: mede a máquina e abre uma thread por vez"] --> build["Thread de construção: worktree própria, sem push"]
+    check["Um check completo e independente por head"]
     check --> route{"Caminhos e tamanho do diff?"}
     route -->|"todo PR"| cr["Review de código"]
-    route -->|"estack, One e bots: todo PR; outros: acesso, dados, dinheiro ou clínica"| sr["Review de segurança"]
-    route -->|"gates, acesso, dinheiro ou mais de 500 linhas"| blind["Review às cegas"]
-    fix["Thread de correção"] --> check
+    route -->|"estack, One e bots: todo PR; outros: acesso, segredos, dados, dinheiro ou clínica"| sr["Review de segurança"]
+    route -->|"gates, acesso, segredos, dados, clínica, dinheiro ou mais de 500 linhas"| blind["Review às cegas"]
+    fix["Thread de correção, sem push"]
   end
+  build --> pr["Quem pediu faz o push e abre o PR"]
+  pr --> check
+  fix --> pr
   cr --> bots["Bots revisores, nunca quem pediu a construção, conferem o sha e as provas e dão o veredito"]
   sr --> bots
   blind --> bots

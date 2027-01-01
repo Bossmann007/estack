@@ -139,7 +139,8 @@ class T(unittest.TestCase):
         for text in (emode(), (ROOT / "skills/emode/leader.md").read_text()):
             self.assertIn("Set `runtimeMode` on every thread: never above what the requesting bot has, and for a review the most "
                           "restricted mode that still works; if it cannot be set or known, ask the requester. The brief copies "
-                          "the requesting bot's Hard rules that apply.", text)
+                          "the requesting bot's Hard rules that restrict the work, never its Commit and merge rule or any other "
+                          "permission; a copied rule only limits the thread and gives it nothing.", text)
 
     def test_the_reviewer_is_never_the_author_context(self):
         self.assertIn("in a review thread opened for a bot: in that thread, no subagent; in any other session: a fresh-context "

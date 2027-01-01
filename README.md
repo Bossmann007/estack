@@ -61,41 +61,41 @@ Nenhuma skill do kit fica em `off` (`claude/skill-overrides.json`, só skills do
 
 ## Fluxo do emode
 
-Numa sessão de bot, o bot só orquestra: código, correção e review rodam em threads do T3 Code, em qualquer tamanho. Uma thread do T3 ou uma sessão de terminal comum faz o trabalho ela mesma. Se o desenho e [`skills/emode/SKILL.md`](skills/emode/SKILL.md) divergirem, vale o `SKILL.md`.
+Numa sessão de bot, o bot só orquestra: código, correção e review rodam em threads do T3 Code, em qualquer tamanho. Uma thread do T3 ou uma sessão de terminal comum faz o trabalho ela mesma. Se o desenho e [`skills/emode/SKILL.md`](skills/emode/SKILL.md) divergirem, vale o `SKILL.md`; as regras da thread líder estão em [`leader.md`](skills/emode/leader.md).
 
 ```mermaid
 flowchart TD
-  ask["Pedido"] --> orch["Bot orquestra: escreve o brief, acompanha, decide"]
-  orch --> size{"Tamanho?"}
-  size -->|"grande"| plan["Plano no SPEC.md"]
+  ask["Enzo pede no OpenBot"] --> boss["Boss dimensiona e escreve o brief"]
+  boss --> size{"Tamanho?"}
+  size -->|"grande"| spec["SPEC.md em fatias de até 500 linhas"]
   size -->|"decisão"| rec["Uma recomendação com fonte"]
-  plan --> yes{"Sim do usuário?"}
+  spec --> yes{"Sim do Enzo?"}
   rec --> yes
-  yes -->|"ajustar"| orch
-  yes -->|"sim (plano: grava a linha Approved)"| build
-  size -->|"pequeno ou médio"| build
+  yes -->|"ajustar"| boss
+  yes -->|"sim"| lead
+  size -->|"pequeno ou médio"| lead
   subgraph t3["T3 Code"]
-    build["Constrói na própria worktree"] --> pr["Checks verdes e PR"]
-    pr --> cr["Review de código"]
-    pr -->|"toca acesso, dados, dinheiro ou clínica"| sr["Review de segurança"]
-    pr --> blind["Review às cegas"]
-    fix["Corrige"] --> pr
+    lead["Thread líder: mede a máquina e abre uma thread por vez"] --> build["Thread de construção: worktree própria e PR"]
+    build --> check["Um check completo por head"]
+    check --> route{"Caminhos e tamanho do diff?"}
+    route -->|"todo PR"| cr["Review de código"]
+    route -->|"acesso, dados, dinheiro ou clínica"| sr["Review de segurança"]
+    route -->|"gates, acesso, dinheiro ou mais de 500 linhas"| blind["Review às cegas"]
+    fix["Thread de correção"] --> check
   end
-  cr --> same{"Todos aprovam o mesmo head?"}
-  sr --> same
-  blind --> same
-  same -->|"não"| again{"Terceira rodada com achado da mesma família?"}
+  cr --> bots["Bots revisores leem as próprias threads e conferem as provas"]
+  sr --> bots
+  blind --> bots
+  bots --> same{"Todos aprovam o mesmo head?"}
+  same -->|"não"| again{"Terceira rodada com achado, ou o mesmo achado duas vezes?"}
   again -->|"não"| fix
-  again -->|"sim"| stop["Para e pergunta ao usuário"]
-  same -->|"sim"| merge["Orquestrador roda o check de novo e faz o merge que a regra permite"]
-  merge --> pub{"Publica ou muda tela?"}
-  pub -->|"sim"| photos["Fotos e sim do usuário"]
-  pub -->|"não"| live["No ar"]
-  photos --> live
-  live --> done["Pronto: só quando o usuário usou num caso real"]
+  again -->|"sim"| stop["Para: premissa comum e uma alternativa a quem pediu"]
+  same -->|"sim"| merge["Boss faz o merge com safe-merge, se a regra permite"]
+  merge --> use["Enzo usa num caso real"]
+  use --> lesson["A lição vira um check"]
 ```
 
-Cada review abre uma thread nova, só de leitura, no head exato; o bot revisor confere a prova de cada achado e assina o veredito. Trabalho só de código, sem usuário externo, está pronto quando o check passa. O review às cegas e as fotos antes de publicar vêm das regras dos bots, não do `SKILL.md`.
+Trabalho só de código, sem usuário externo, está pronto quando o check passa.
 
 ## Plugin local
 

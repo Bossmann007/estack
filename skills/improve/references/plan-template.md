@@ -101,7 +101,7 @@ executor's environment. Skip the section otherwise.)
 - Branch: `advisor/NNN-<slug>` (or the repo's branch-naming convention if one is evident)
 - Commit per step or per logical unit; message style: <match repo, e.g. conventional commits — include an example from `git log`>
 - Do NOT push or open a PR unless the operator instructed it.
-- In OpenBot the Dev bot does not commit unless the brief says Enzo asked; its own Commit and merge rule wins.
+- In a bot session the executor is a T3 thread; it does not commit unless the brief says the owner asked. The requesting bot's own Commit and merge rule wins.
 
 ## Steps
 

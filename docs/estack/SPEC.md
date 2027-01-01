@@ -549,7 +549,7 @@ Body, in this order:
    - Large work starts code only when `SPEC.md` has an `Approved: <name> <date>` line written by the session that got
      the user's yes. Exception only for eval runs launched by `evals/run.py` or `claude plugin eval` (they set
      `ESTACK_EVAL=1`): the task prompt, written by the operator, counts as approval for that run only, and the report
-     says so. Dev, routines, `/goal` and any other unattended run still need the `Approved:` line. `PREREG.md` states
+     says so. A T3 thread, routines, `/goal` and any other unattended run still need the `Approved:` line. `PREREG.md` states
      this rule for both arms.
 3. **Size it** (table): Small (diff fits one sentence: do it, run the check); Medium (bug or 1-2 files); Large
    (multi-file, new feature, a phase); Decision (a recommendation, or a change to security, money, global config or

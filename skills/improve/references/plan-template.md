@@ -100,7 +100,7 @@ executor's environment. Skip the section otherwise.)
 
 - Branch: `advisor/NNN-<slug>` (or the repo's branch-naming convention if one is evident)
 - Commit per step or per logical unit; message style: <match repo, e.g. conventional commits — include an example from `git log`>
-- Do NOT push or open a PR unless the operator instructed it.
+- The executor never pushes, opens a PR or merges; the requester ships.
 - In a bot session the executor is a T3 thread; it never pushes, opens a PR or merges. The requesting bot's Commit and merge rule binds that bot only and gives the executor nothing. It commits only when the brief says so (the user asked, or that rule already allows it at that point), only on its own new task branch, never a shared or default branch.
 
 ## Steps

@@ -116,7 +116,8 @@ class T(unittest.TestCase):
                       "force-push, unless it quotes", (ROOT / "CHANGELOG.md").read_text())
 
     def test_the_bot_that_briefed_the_build_never_judges_its_review(self):
-        self.assertIn("The bot that briefed the build never briefs or judges its review, a reviewer bot does (§4);", emode())
+        self.assertIn("The bot that briefed the build or a fix never briefs or judges its review, a reviewer bot does (§4); none "
+                      "available: `Status: blocked`, never a self-review;", emode())
 
     def test_a_change_without_a_pr_still_gets_a_full_review(self):
         self.assertIn("with no PR, a fresh review thread still reads the full diff before \"built\".", emode())
@@ -129,10 +130,20 @@ class T(unittest.TestCase):
         self.assertIn("checks the sha or diff hash and the proof of each finding, on an approval reruns the most important check itself", emode())
 
     def test_a_refused_command_is_over(self):
-        self.assertIn("A command that a gate, hook, sandbox or deny rule refused is over: never rewritten, split or run through a "
-                      "thread or another agent for the same effect; report its exact text.", emode())
+        self.assertIn("An action that a gate, hook, sandbox, deny rule or its own Hard rules refuse or forbid to the bot is over: never "
+                      "rewritten, split or done through a thread or another agent for the same effect; report the exact text.", emode())
         self.assertIn("- Refusal rule: a command that a gate, hook, sandbox or deny rule refused is over; do not rewrite it, split it "
                       "or pass it to another agent to get the same effect; report its exact text.", worker())
+
+    def test_a_thread_never_gets_more_permission_than_its_requester(self):
+        for text in (emode(), (ROOT / "skills/emode/leader.md").read_text()):
+            self.assertIn("Set `runtimeMode` on every thread: never above what the requesting bot has, and for a review the most "
+                          "restricted mode that still works; if it cannot be set or known, ask the requester. The brief copies "
+                          "the requesting bot's Hard rules that apply.", text)
+
+    def test_the_reviewer_is_never_the_author_context(self):
+        self.assertIn("in a review thread opened for a bot: in that thread, no subagent; in any other session: a fresh-context "
+                      "reviewer, never the author's own context.", emode())
 
     def test_built_includes_the_verify_skill_run(self):
         intro = emode().split("## 1. Size it", 1)[0]

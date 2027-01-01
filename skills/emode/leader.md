@@ -4,7 +4,7 @@ Read by path, only by the lead thread (a bot that opens threads with no lead fol
 
 - One pinned lead thread per factory, with one requester. It opens the worker and review threads, follows them and hands back one report.
 - It never writes code, approves, reviews or merges. A worker's "passed" is a claim: open the output and check the exit code and the count.
-- Open every thread with `t3_thread_launch`: `projectId`, a worktree on the base ref (for a review, the exact sha), `notifyOnCompletion`. Never `delegate_task` for a review: its worktree starts at the wrong commit.
+- Open every thread with `t3_thread_launch`: `projectId`, a worktree on the base ref (for a review, the exact sha), `notifyOnCompletion`. Never `delegate_task` for a review: its worktree starts at the wrong commit. Set `runtimeMode` on every thread: never above what the requesting bot has, and for a review the most restricted mode that still works; if it cannot be set or known, ask the requester. The brief copies the requesting bot's Hard rules that apply.
 - The lead opens one level of threads and those open none; every brief says so.
 - Two workers share a repo only when their file lists do not overlap: claim them with estack's `scripts/t3-claim`, and release the claim when the job ends.
 

@@ -59,6 +59,47 @@ cd ~/Projects/estack && ./scripts/sync-all.sh   # TOOLS="claude cursor codex gem
 
 Nenhuma skill do kit fica em `off` (`claude/skill-overrides.json`, só skills do kit e de usuário; a lista `on` apaga overrides antigos; skills de plugin se gerenciam pelo `/plugin`). `scripts/sync-claude.sh` pula `code-review`, `simplify` e `setup-matt-pocock-skills` porque as built-ins de mesmo nome as sombreiam.
 
+## Fluxo do emode
+
+Numa sessão de bot, o bot só orquestra: código, correção e review rodam em threads do T3 Code, em qualquer tamanho. Uma thread de trabalho do T3 ou uma sessão de terminal comum faz o trabalho ela mesma. Se o desenho e [`skills/emode/SKILL.md`](skills/emode/SKILL.md) divergirem, vale o `SKILL.md`; as regras da thread líder estão em [`leader.md`](skills/emode/leader.md).
+
+```mermaid
+flowchart TD
+  ask["Enzo pede no OpenBot"] --> boss["Boss dimensiona e escreve o brief"]
+  boss --> size{"Tamanho?"}
+  size -->|"grande"| spec["SPEC.md em fatias de até 500 linhas"]
+  size -->|"decisão"| rec["Uma recomendação com fonte"]
+  spec --> yes{"Sim do Enzo?"}
+  rec --> yes
+  yes -->|"ajustar"| boss
+  yes -->|"sim"| lead
+  size -->|"pequeno ou médio"| lead
+  subgraph t3["T3 Code"]
+    lead["Thread líder: mede a máquina e abre uma thread por vez"] --> build["Thread de construção: worktree própria, sem push"]
+    check["Um check completo e independente por head"]
+    check --> route{"Caminhos e tamanho do diff?"}
+    route -->|"todo PR"| cr["Review de código"]
+    route -->|"estack, One e bots: todo PR; outros: acesso, segredos, dados, dinheiro ou clínica"| sr["Review de segurança"]
+    route -->|"gates, acesso, segredos, dados, clínica, dinheiro ou mais de 500 linhas"| blind["Review às cegas"]
+    fix["Thread de correção, sem push"]
+  end
+  build --> pr["Quem pediu faz o push e abre o PR"]
+  pr --> check
+  fix --> pr
+  cr --> bots["Bots revisores, nunca quem pediu a construção, conferem o sha e as provas e dão o veredito"]
+  sr --> bots
+  blind --> bots
+  bots --> same{"Todos aprovam o mesmo head?"}
+  same -->|"não"| again{"Terceira rodada com achado, ou o mesmo achado duas vezes?"}
+  again -->|"não"| fix
+  again -->|"sim"| stop["Para: premissa comum e uma alternativa a quem pediu"]
+  same -->|"sim"| merge["Boss faz o merge com safe-merge, se a regra permite"]
+  merge --> use["Enzo usa num caso real"]
+  use --> lesson["A lição vira um check"]
+```
+
+Trabalho só de código, sem usuário externo, está pronto quando o check passa.
+
 ## Plugin local
 
 > O manifest do plugin Cursor (`.cursor-plugin/`) foi removido em 2026-12-03: o rsync abaixo não carrega mais skills, rules nem hooks no Cursor. Use `scripts/sync-hooks.sh` e `scripts/sync-rules.sh` (obrigatório, não mais opcional).

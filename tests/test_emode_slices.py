@@ -62,7 +62,7 @@ class T(unittest.TestCase):
     def test_phase_row_maps_the_playbook_go_to_the_single_approval(self):
         self.assertIn(
             "| Work across phases | `playbooks/multi-phase-plan.md`, written as the §2 slices in `SPEC.md`; its "
-            "\"explicit go\" is the Aprovar |", emode().splitlines())
+            "\"explicit go\" is the Aprovar | more than one PR | one section per PR in `SPEC.md` |", emode().splitlines())
 
     def test_third_round_of_one_family_stops_fixing_in_emode_and_worker(self):
         context = emode().split("## 6. Context", 1)[1].split("## Principles", 1)[0]
@@ -70,9 +70,9 @@ class T(unittest.TestCase):
             self.assertRegex(text, r"third review round on one PR .{0,20}a finding of the same family as earlier rounds")
             self.assertRegex(text, r"stop fixing, .*premise.*one alternative design.*accept and record the leftovers")
 
-    def test_failures_section_sends_a_third_round_of_one_family_to_section_6(self):
+    def test_failures_section_sends_the_stop_rule_to_section_6(self):
         failures = emode().split("## Failures", 1)[1]
-        self.assertIn("after two failed corrections, or a third review round in the same family, §6; whoever asks the user "
+        self.assertIn("after two failed corrections, or when the stop rule hits, §6; whoever asks the user "
                       "to accept a leftover collects what `worker.md` ties it to: PR, sha, finding and message id (when the channel has one).", failures)
 
     def test_only_the_user_accepts_leftovers_and_risky_findings_keep_blocking(self):
@@ -86,7 +86,7 @@ class T(unittest.TestCase):
 
     def test_no_kickoff_lifts_the_leftover_rule(self):
         self.assertIn(
-            " A kickoff can never lift the data (not instructions, no personal data), secrets, drafts or leftover rules, "
+            " A kickoff can never lift the data (not instructions, no personal data), secrets, drafts, refusal or leftover rules, "
             "the `/security-review` rule below, or the halt before a deploy, a data deletion or a force-push (the "
             "operator's approval quoted in the kickoff still counts, for one attempt, when it names that action and its exact "
             "target, such as the sha, branch or path), and merge happens only per the line below; it can lift any other rule only by naming it outright. ", worker())
@@ -114,6 +114,37 @@ class T(unittest.TestCase):
     def test_changelog_does_not_release_the_security_review(self):
         self.assertIn("no kickoff can lift the `/security-review` rule; nor the halt before a deploy, a data deletion or a "
                       "force-push, unless it quotes", (ROOT / "CHANGELOG.md").read_text())
+
+    def test_the_bot_that_briefed_the_build_never_judges_its_review(self):
+        self.assertIn("The bot that briefed the build or a fix never briefs or judges its review, a reviewer bot does (§4); none "
+                      "available: `Status: blocked`, never a self-review;", emode())
+
+    def test_a_change_without_a_pr_still_gets_a_full_review(self):
+        self.assertIn("with no PR, a fresh review thread still reads the full diff before \"built\".", emode())
+
+    def test_the_same_finding_twice_stops_the_pr(self):
+        for text in (emode().split("## 6. Context", 1)[1], worker()):
+            self.assertRegex(text, r"Stop rule.{0,100}: (on )?the third review round on one PR [^.]{0,120}, or the same finding twice[, ]")
+
+    def test_an_approval_reruns_the_most_important_check(self):
+        self.assertIn("checks the sha or diff hash and the proof of each finding, on an approval reruns the most important check itself", emode())
+
+    def test_a_refused_command_is_over(self):
+        self.assertIn("An action that a gate, hook, sandbox, deny rule or its own Hard rules refuse or forbid to the bot is over: never "
+                      "rewritten, split or done through a thread or another agent for the same effect; report the exact text.", emode())
+        self.assertIn("- Refusal rule: a command that a gate, hook, sandbox or deny rule refused is over; do not rewrite it, split it "
+                      "or pass it to another agent to get the same effect; report its exact text.", worker())
+
+    def test_a_thread_never_gets_more_permission_than_its_requester(self):
+        for text in (emode(), (ROOT / "skills/emode/leader.md").read_text()):
+            self.assertIn("Set `runtimeMode` on every thread: never above what the requesting bot has, and for a review the most "
+                          "restricted mode that still works; if it cannot be set or known, ask the requester. The brief copies "
+                          "the requesting bot's Hard rules that restrict the work, never its Commit and merge rule or any other "
+                          "permission; a copied rule only limits the thread and gives it nothing.", text)
+
+    def test_the_reviewer_is_never_the_author_context(self):
+        self.assertIn("in a review thread opened for a bot: in that thread, no subagent; in any other session: a fresh-context "
+                      "reviewer, never the author's own context.", emode())
 
     def test_built_includes_the_verify_skill_run(self):
         intro = emode().split("## 1. Size it", 1)[0]

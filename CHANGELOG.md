@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `emode`: in a bot session the bot only orchestrates; code, fixes and reviews run in a T3 Code thread at every size. The two reviewer bots open their own fresh read-only thread on the exact head, Dev stays only as the test bot, and a thread is never a way around a refusal. `README.md` draws the workflow in mermaid.
 - `verify-at` can now verify the `bots` repo: it fetches the Dippy commit that `scripts/gate/README.md` there names (pinned by full sha, checked after checkout) into the git-ignored `vendor/`, so the gate tests that need it run instead of failing as skipped. It is the commit of the live gate. A head that names another commit or a second one, commits `scripts/gate/vendor` or links `scripts/gate` exits 66.
 - `senior-check` prints a `user-path` line: WARN when a repo with an app has no committed, non-empty `.claude/skills/verify-<app>/SKILL.md`, PASS with the path when it has one, PASS "no app signal" otherwise. `emode` §3 says when to create that skill (pstack `create-verification-skill`), when it is not worth it, and when to run it.
 - `emode` §6 and `worker.md`: a third review round on one PR with a finding of the same family stops the fixing; the shared premise is tested and the requester gets one alternative design or the option to accept the leftovers, which only the user can take and no kickoff can lift.

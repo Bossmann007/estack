@@ -59,6 +59,44 @@ cd ~/Projects/estack && ./scripts/sync-all.sh   # TOOLS="claude cursor codex gem
 
 Nenhuma skill do kit fica em `off` (`claude/skill-overrides.json`, só skills do kit e de usuário; a lista `on` apaga overrides antigos; skills de plugin se gerenciam pelo `/plugin`). `scripts/sync-claude.sh` pula `code-review`, `simplify` e `setup-matt-pocock-skills` porque as built-ins de mesmo nome as sombreiam.
 
+## Fluxo do emode
+
+Numa sessão de bot, o bot só orquestra: código, correção e review rodam em threads do T3 Code, em qualquer tamanho. Uma thread do T3 ou uma sessão de terminal comum faz o trabalho ela mesma. Se o desenho e [`skills/emode/SKILL.md`](skills/emode/SKILL.md) divergirem, vale o `SKILL.md`.
+
+```mermaid
+flowchart TD
+  ask["Pedido"] --> orch["Bot orquestra: escreve o brief, acompanha, decide"]
+  orch --> size{"Tamanho?"}
+  size -->|"grande"| plan["Plano no SPEC.md"]
+  size -->|"decisão"| rec["Uma recomendação com fonte"]
+  plan --> yes{"Sim do usuário?"}
+  rec --> yes
+  yes -->|"ajustar"| orch
+  yes -->|"sim (plano: grava a linha Approved)"| build
+  size -->|"pequeno ou médio"| build
+  subgraph t3["T3 Code"]
+    build["Constrói na própria worktree"] --> pr["Checks verdes e PR"]
+    pr --> cr["Review de código"]
+    pr -->|"toca acesso, dados, dinheiro ou clínica"| sr["Review de segurança"]
+    pr --> blind["Review às cegas"]
+    fix["Corrige"] --> pr
+  end
+  cr --> same{"Todos aprovam o mesmo head?"}
+  sr --> same
+  blind --> same
+  same -->|"não"| again{"Terceira rodada com achado da mesma família?"}
+  again -->|"não"| fix
+  again -->|"sim"| stop["Para e pergunta ao usuário"]
+  same -->|"sim"| merge["Orquestrador roda o check de novo e faz o merge que a regra permite"]
+  merge --> pub{"Publica ou muda tela?"}
+  pub -->|"sim"| photos["Fotos e sim do usuário"]
+  pub -->|"não"| live["No ar"]
+  photos --> live
+  live --> done["Pronto: só quando o usuário usou num caso real"]
+```
+
+Cada review abre uma thread nova, só de leitura, no head exato; o bot revisor confere a prova de cada achado e assina o veredito. Trabalho só de código, sem usuário externo, está pronto quando o check passa. O review às cegas e as fotos antes de publicar vêm das regras dos bots, não do `SKILL.md`.
+
 ## Plugin local
 
 > O manifest do plugin Cursor (`.cursor-plugin/`) foi removido em 2026-12-03: o rsync abaixo não carrega mais skills, rules nem hooks no Cursor. Use `scripts/sync-hooks.sh` e `scripts/sync-rules.sh` (obrigatório, não mais opcional).
